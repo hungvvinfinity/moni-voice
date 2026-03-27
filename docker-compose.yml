@@ -11,3 +11,8 @@ services:
     volumes:
       - ./piper_voices:/app/piper_voices
     restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - capabilities: [gpu]

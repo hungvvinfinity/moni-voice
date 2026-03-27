@@ -6,3 +6,9 @@ numpy
 torch
 transformers
 setproctitle
+pyopenjtalk
+fugashi
+unidic
+jaconv
+soundfile
+misaki[ja]
