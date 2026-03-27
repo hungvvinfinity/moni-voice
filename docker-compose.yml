@@ -1,0 +1,13 @@
+services:
+  piper-tts-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: piper-tts-worker
+    env_file:
+      - .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./piper_voices:/app/piper_voices
+    restart: unless-stopped

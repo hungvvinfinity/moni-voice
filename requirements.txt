@@ -1,0 +1,8 @@
+aio-pika
+python-dotenv
+piper-tts
+kokoro
+numpy
+torch
+transformers
+setproctitle

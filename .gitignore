@@ -1,0 +1,46 @@
+# Python cache/bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Build/distribution
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Local secrets/config
+.env
+.env.*
+
+# IDE/editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs/runtime files
+*.log
+*.pid
+
+# Audio and generated outputs
+*.wav
+*.mp3
+*.flac
+
+# Local model artifacts
+*.onnx
+*.bin
+piper_voices/

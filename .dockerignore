@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+*.log
+*.wav
+*.mp3
+*.flac
+.env
+.env.*
+.vscode
+.idea

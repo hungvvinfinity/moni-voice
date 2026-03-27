@@ -1,0 +1,57 @@
+# lang_dict.py
+# ISO 639-1 language codes dictionary
+
+LANG_CODES = LANG_CODES = {
+    "ar": "Arabic",
+    "bg": "Bulgarian",
+    "zh": "Chinese",
+    "cs": "Czech",
+    "da": "Danish",
+    "nl": "Dutch",
+    "en": "English",
+    "fi": "Finnish",
+    "fr": "French",
+    "de": "German",
+    "el": "Greek",
+    "gu": "Gujarati",
+    "he": "Hebrew",
+    "hi": "Hindi",
+    "hu": "Hungarian",
+    "id": "Indonesian",
+    "it": "Italian",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "fa": "Persian",
+    "pl": "Polish",
+    "pt": "Portuguese",
+    "ro": "Romanian",
+    "ru": "Russian",
+    "sk": "Slovak",
+    "es": "Spanish",
+    "sv": "Swedish",
+    "tl": "Tagalog",
+    "th": "Thai",
+    "tr": "Turkish",
+    "uk": "Ukrainian",
+    "vi": "Vietnamese",
+    "ca": "Catalan",
+    "cy": "Welsh",
+    "is": "Icelandic",
+    "ka": "Georgian",
+    "kk": "Kazakh",
+    "lb": "Luxembourgish",
+    "lv": "Latvian",
+    "ml": "Malayalam",
+    "ne": "Nepali",
+    "nb": "Norwegian Bokmål",
+    "nn": "Norwegian Nynorsk",
+    "sl": "Slovenian",
+    "sr": "Serbian",
+    "sw": "Swahili",
+    "te": "Telugu",
+}
+
+if __name__ == "__main__":
+    # Test print
+    for lang, code in LANG_CODES.items():
+        print(f"{lang}: {code}")
