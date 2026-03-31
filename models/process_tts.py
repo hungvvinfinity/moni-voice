@@ -42,6 +42,7 @@ class ProcessTTS:
         "he": {"language": "heb", "voice": "heb"},
         "tl": {"language": "tgl", "voice": "tgl"},
         "th": {"language": "tha", "voice": "tha"},
+        # "zh": {"language": "zh", "voice": "zh"},
     }
 
     def __init__(
