@@ -7,8 +7,8 @@ torch
 transformers
 setproctitle
 pyopenjtalk
-fugashi
-unidic
+fugashi[unidic-lite]
 jaconv
 soundfile
 misaki[ja]
+uroman

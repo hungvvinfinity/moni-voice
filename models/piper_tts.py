@@ -1,5 +1,5 @@
 """
-Simple Piper TTS provider.
+Piper TTS provider using the official piper library directly.
 
 Environment variables:
     PIPER_VOICE: Default voice model name (default: en_US-lessac-medium)
@@ -18,10 +18,11 @@ from pathlib import Path
 from typing import Optional
 
 from piper import PiperVoice
+from piper.download_voices import download_voice
 
 
 class PiperTTSModel:
-    """Minimal text-to-speech model powered by Piper."""
+    """Thin async adapter around piper's native voice APIs."""
 
     def __init__(self) -> None:
         self._logger = logging.getLogger(__name__)
@@ -30,8 +31,8 @@ class PiperTTSModel:
         self.voice_map_path = Path(__file__).resolve().parent.parent / "piper_voice_map.json"
         self.voice_map = self._load_voice_map()
 
+        self._voices: dict[str, PiperVoice] = {}
         self.voice_name: Optional[str] = None
-        self.voice: Optional[PiperVoice] = None
         self.sample_rate = 22050
         self._load_lock = asyncio.Lock()
 
@@ -61,34 +62,32 @@ class PiperTTSModel:
             return self.voice_map[lang_code]
         return self.default_voice
 
-    async def _ensure_voice_loaded(self, voice_name: str) -> None:
+    def _load_voice_sync(self, voice_name: str) -> PiperVoice:
+        self.models_dir.mkdir(parents=True, exist_ok=True)
+        model_file = self.models_dir / f"{voice_name}.onnx"
+        config_file = self.models_dir / f"{voice_name}.onnx.json"
+
+        if not model_file.exists() or not config_file.exists():
+            download_voice(voice_name, self.models_dir, force_redownload=False)
+
+        self._logger.info("Loading Piper voice: %s", voice_name)
+        return PiperVoice.load(str(model_file), str(config_file), use_cuda=False)
+
+    async def _ensure_voice_loaded(self, voice_name: str) -> PiperVoice:
         async with self._load_lock:
-            if self.voice is not None and self.voice_name == voice_name:
-                return
+            if voice_name in self._voices:
+                voice = self._voices[voice_name]
+            else:
+                loop = asyncio.get_running_loop()
+                try:
+                    voice = await loop.run_in_executor(None, self._load_voice_sync, voice_name)
+                except Exception as e:
+                    raise RuntimeError(f"Failed to load voice '{voice_name}': {e}") from e
+                self._voices[voice_name] = voice
 
-            self.models_dir.mkdir(parents=True, exist_ok=True)
-            model_file = self.models_dir / f"{voice_name}.onnx"
-            config_file = self.models_dir / f"{voice_name}.onnx.json"
-
-            if not model_file.exists() or not config_file.exists():
-                await self._download_voice(voice_name, self.models_dir)
-
-            self._logger.info("Loading Piper voice: %s", voice_name)
-            self.voice = PiperVoice.load(str(model_file), str(config_file), use_cuda=False)
             self.voice_name = voice_name
-            self.sample_rate = self.voice.config.sample_rate
-
-    async def _download_voice(self, voice_name: str, models_dir: Path) -> None:
-        try:
-            from piper.download_voices import download_voice
-
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(
-                None,
-                lambda: download_voice(voice_name, models_dir, force_redownload=False),
-            )
-        except Exception as e:
-            raise RuntimeError(f"Failed to download voice '{voice_name}': {e}") from e
+            self.sample_rate = voice.config.sample_rate
+            return voice
 
     async def synthesize(
         self,
@@ -105,15 +104,17 @@ class PiperTTSModel:
             raise ValueError("Text input is empty")
 
         selected_voice = self._resolve_voice(language=language, voice=voice)
-        await self._ensure_voice_loaded(selected_voice)
-        assert self.voice is not None
+        loaded_voice = await self._ensure_voice_loaded(selected_voice)
+        loop = asyncio.get_running_loop()
 
-        wav_buffer = io.BytesIO()
-        with wave.open(wav_buffer, "wb") as wav_file:
-            self.voice.synthesize_wav(text.strip(), wav_file)
+        def _synthesize_wav_bytes() -> bytes:
+            wav_buffer = io.BytesIO()
+            with wave.open(wav_buffer, "wb") as wav_file:
+                loaded_voice.synthesize_wav(text.strip(), wav_file)
+            return wav_buffer.getvalue()
 
-        return wav_buffer.getvalue()
+        return await loop.run_in_executor(None, _synthesize_wav_bytes)
 
     async def cleanup(self) -> None:
-        self.voice = None
+        self._voices.clear()
         self.voice_name = None
