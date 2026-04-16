@@ -3,15 +3,17 @@ import os
 import logging
 import base64
 import io
+import re
 import wave
 import audioop
-from typing import Optional
+from typing import Optional, Callable, Any
 from queue_handler import QueueHandler
 from lang_dict import LANG_CODES
 from models.kokoro_tts import KokoroTTSModel
 from models.piper_tts import PiperTTSModel
 from models.mms_tts import MMSTTSModel
 from models.process_tts import ProcessTTS
+# from minio_handler import MinioHandler  # DISABLED: MinIO upload commented out
 import time
 from dotenv import load_dotenv
 
@@ -21,7 +23,6 @@ try:
     import setproctitle  # type: ignore[reportMissingImports]
 except ImportError:  # pragma: no cover
     setproctitle = None
-
 
 
 logging.basicConfig(
@@ -45,6 +46,28 @@ KOKORO_WARMUP_LANGS = [
     ).split(",")
     if item.strip()
 ]
+MMS_WARMUP_LANGS = [
+    item.strip()
+    for item in os.getenv("MMS_WARMUP_LANGS", "").split(",")
+    if item.strip()
+]
+
+# ── Chunking / concurrency config ─────────────────────────────────────────
+MAX_CONCURRENT_TTS = int(os.getenv("MAX_CONCURRENT_TTS", "10"))
+MAX_CHUNK_CHARS = int(os.getenv("TTS_MAX_CHUNK_CHARS", "300"))
+CHUNK_SILENCE_MS = int(os.getenv("TTS_CHUNK_SILENCE_MS", "80"))
+MMS_ENABLE_PARALLEL_CHUNKING = _env_bool("MMS_ENABLE_PARALLEL_CHUNKING", "1")
+MMS_MAX_CHUNK_CHARS = int(os.getenv("MMS_MAX_CHUNK_CHARS", str(MAX_CHUNK_CHARS)))
+MMS_MAX_CONCURRENT_CHUNKS = int(os.getenv("MMS_MAX_CONCURRENT_CHUNKS", "4"))
+MMS_MODEL_REPLICA_PER_WORKER = _env_bool("MMS_MODEL_REPLICA_PER_WORKER", "1")
+MMS_MAX_PARALLEL_GENERATIONS = int(os.getenv("MMS_MAX_PARALLEL_GENERATIONS", "0"))
+MMS_CHUNK_QUEUE_COUNT = int(
+    os.getenv(
+        "MMS_CHUNK_QUEUE_COUNT",
+        str(max(1, MMS_MAX_CONCURRENT_CHUNKS)),
+    )
+)
+MMS_CHUNK_SILENCE_MS = int(os.getenv("MMS_CHUNK_SILENCE_MS", str(CHUNK_SILENCE_MS)))
 
 piper_model = PiperTTSModel()
 mms_model = MMSTTSModel()
@@ -56,11 +79,443 @@ process_tts = ProcessTTS(
 )
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# Text Splitting
+# ═════════════════════════════════════════════════════════════════════════════
+
+def _force_split(text: str, max_chars: int) -> list[str]:
+    """Force split at word or character boundaries (last resort)."""
+    words = text.split()
+    if len(words) <= 1:
+        return [text[i : i + max_chars] for i in range(0, len(text), max_chars)]
+
+    chunks: list[str] = []
+    current = ""
+    for word in words:
+        candidate = f"{current} {word}" if current else word
+        if len(candidate) <= max_chars:
+            current = candidate
+        else:
+            if current:
+                chunks.append(current)
+            current = word
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _split_long_sentence(sentence: str, max_chars: int) -> list[str]:
+    """Split a long sentence at clause boundaries (, ; : etc.)."""
+    parts = re.split(r'(?<=[,;:，；：、])\s*', sentence)
+
+    chunks: list[str] = []
+    current = ""
+    for part in parts:
+        part = part.strip()
+        if not part:
+            continue
+        candidate = f"{current} {part}".strip() if current else part
+        if len(candidate) <= max_chars:
+            current = candidate
+        else:
+            if current:
+                chunks.append(current)
+            if len(part) > max_chars:
+                chunks.extend(_force_split(part, max_chars))
+                current = ""
+            else:
+                current = part
+    if current:
+        chunks.append(current)
+    return chunks if chunks else [sentence]
+
+
+def split_text_into_chunks(text: str, max_chars: int = 300) -> list[str]:
+    """
+    Split text into chunks ≤ max_chars at natural boundaries.
+
+    Priority: sentence boundaries → clause boundaries → words → chars.
+    """
+    text = text.strip()
+    if not text:
+        return []
+    if len(text) <= max_chars:
+        return [text]
+
+    sentences = re.split(r'(?<=[.!?。！？\n])\s+', text)
+
+    chunks: list[str] = []
+    current = ""
+    for sentence in sentences:
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        candidate = f"{current} {sentence}".strip() if current else sentence
+        if len(candidate) <= max_chars:
+            current = candidate
+        else:
+            if current:
+                chunks.append(current)
+            if len(sentence) > max_chars:
+                sub_chunks = _split_long_sentence(sentence, max_chars)
+                chunks.extend(sub_chunks[:-1])
+                current = sub_chunks[-1]
+            else:
+                current = sentence
+    if current:
+        chunks.append(current)
+    return chunks if chunks else [text]
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# WAV Concatenation
+# ═════════════════════════════════════════════════════════════════════════════
+
+def concatenate_wav_chunks(
+    wav_list: list[bytes],
+    target_rate: int = 22050,
+    silence_ms: int = 80,
+) -> bytes:
+    """
+    Concatenate multiple WAV byte arrays into one WAV file.
+    Resamples to target_rate and inserts silence between chunks.
+    """
+    if not wav_list:
+        raise ValueError("No audio chunks to concatenate")
+    if len(wav_list) == 1:
+        return wav_list[0]
+
+    all_pcm = b""
+    channels: Optional[int] = None
+    sample_width: Optional[int] = None
+    silence_pcm: Optional[bytes] = None
+
+    for i, wav_bytes in enumerate(wav_list):
+        with wave.open(io.BytesIO(wav_bytes), "rb") as w:
+            ch = w.getnchannels()
+            sw = w.getsampwidth()
+            rate = w.getframerate()
+            pcm = w.readframes(w.getnframes())
+
+        if channels is None:
+            channels = ch
+            sample_width = sw
+            if silence_ms > 0:
+                n_frames = int(target_rate * silence_ms / 1000)
+                silence_pcm = b"\x00" * (n_frames * channels * sample_width)
+
+        if rate != target_rate:
+            pcm, _ = audioop.ratecv(pcm, sw, ch, rate, target_rate, None)
+
+        if i > 0 and silence_pcm:
+            all_pcm += silence_pcm
+        all_pcm += pcm
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(channels)
+        w.setsampwidth(sample_width)
+        w.setframerate(target_rate)
+        w.writeframes(all_pcm)
+    return out.getvalue()
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# FIFO Chunk Scheduler (global, shared across all requests)
+# ═════════════════════════════════════════════════════════════════════════════
+#
+# _submission_lock ensures all chunks from request A are queued in the
+# semaphore BEFORE any chunk from a later request B.
+# asyncio.Semaphore is FIFO, so A's chunks always run before B's.
+#
+# Example with semaphore=10:
+#   Request A (12 chunks): A-0..A-9 start immediately, A-10,A-11 wait
+#   Request B (3 chunks):  B-0..B-2 are queued AFTER A-10,A-11
+#   → A finishes first, then B starts
+
+_tts_semaphore = asyncio.Semaphore(MAX_CONCURRENT_TTS)
+_submission_lock = asyncio.Lock()
+_request_counter = 0
+
+
+async def schedule_chunks(
+    chunks: list[str],
+    synthesize_fn: Callable[..., Any],
+    request_id: str = "unknown",
+    **synth_kwargs: Any,
+) -> list[bytes]:
+    """
+    Submit text chunks for concurrent TTS with FIFO ordering.
+
+    All chunks from this request are queued in the semaphore before
+    any chunks from later requests can be queued, guaranteeing FIFO.
+    """
+    global _request_counter
+
+    n = len(chunks)
+    results: list[Optional[bytes]] = [None] * n
+    errors: list[Optional[Exception]] = [None] * n
+
+    async def _process_one(idx: int, text: str) -> None:
+        async with _tts_semaphore:
+            logger.debug(
+                "[%s] chunk %d/%d start (%d chars)",
+                request_id, idx + 1, n, len(text),
+            )
+            try:
+                wav = await synthesize_fn(text=text, **synth_kwargs)
+                results[idx] = wav
+            except Exception as exc:
+                errors[idx] = exc
+                logger.error(
+                    "[%s] chunk %d/%d FAILED: %s",
+                    request_id, idx + 1, n, exc,
+                )
+
+    # Hold the lock while creating tasks so ALL our chunks enter the
+    # semaphore queue before any later request's chunks.
+    async with _submission_lock:
+        _request_counter += 1
+        order = _request_counter
+        logger.info(
+            "[%s] order #%d — %d chunk(s), semaphore=%d",
+            request_id, order, n, MAX_CONCURRENT_TTS,
+        )
+        tasks = [
+            asyncio.create_task(_process_one(i, chunk))
+            for i, chunk in enumerate(chunks)
+        ]
+    # lock released — later requests can now queue their chunks
+
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+    # Check for failures
+    failed = [(i, e) for i, e in enumerate(errors) if e is not None]
+    if failed:
+        msgs = [f"chunk {i + 1}: {e}" for i, e in failed]
+        raise RuntimeError(
+            f"[{request_id}] {len(failed)}/{n} chunk(s) failed: "
+            + "; ".join(msgs)
+        )
+
+    return results  # type: ignore[return-value]
+
+
+class MMSChunkQueuePool:
+    """Dispatch MMS chunks to many queues/workers and keep output ordered by chunk index."""
+
+    def __init__(
+        self,
+        models: list[MMSTTSModel],
+        queue_count: int,
+        max_parallel_generations: int,
+        fallback_to_piper: bool,
+    ):
+        self.models = models
+        self.worker_count = max(1, len(models))
+        self.queue_count = max(1, min(queue_count, self.worker_count))
+        self._synthesize_semaphore = asyncio.Semaphore(max(1, max_parallel_generations))
+        self._fallback_to_piper = fallback_to_piper
+        self.queues: list[asyncio.Queue[dict[str, Any]]] = [
+            asyncio.Queue() for _ in range(self.queue_count)
+        ]
+        self.workers: list[asyncio.Task] = []
+        self._started = False
+
+    async def initialize(self) -> None:
+        seen_models: set[int] = set()
+        for model in self.models:
+            model_key = id(model)
+            if model_key in seen_models:
+                continue
+            seen_models.add(model_key)
+            await model.initialize()
+        if self._started:
+            return
+        self.workers = [
+            asyncio.create_task(self._worker_loop(worker_id=i))
+            for i in range(self.worker_count)
+        ]
+        self._started = True
+
+    async def _synthesize_mms_with_fallback(
+        self,
+        model: MMSTTSModel,
+        text: str,
+        mms_language: str,
+        mms_voice: Optional[str],
+        fallback_language: str,
+        prompt_audio: Optional[str],
+        prompt_text: Optional[str],
+        trace_id: Optional[str],
+    ) -> bytes:
+        try:
+            return await model.synthesize(
+                text=text,
+                language=mms_language,
+                voice=mms_voice,
+                prompt_audio=prompt_audio,
+                prompt_text=prompt_text,
+                trace_id=trace_id,
+            )
+        except Exception as exc:
+            msg = str(exc).lower()
+            should_fallback = (
+                self._fallback_to_piper
+                and (
+                    "narrow(): length must be non-negative" in msg
+                    or "non-roman" in msg
+                    or "uroman" in msg
+                )
+            )
+            if not should_fallback:
+                raise
+
+            logger.warning(
+                "MMS chunk failed for language=%s (%s). Falling back to Piper.",
+                fallback_language,
+                exc,
+            )
+            return await piper_model.synthesize(
+                text=text,
+                language=fallback_language,
+                voice=None,
+                prompt_audio=prompt_audio,
+                prompt_text=prompt_text,
+            )
+
+    async def _worker_loop(self, worker_id: int) -> None:
+        queue_idx = worker_id % self.queue_count
+        queue = self.queues[queue_idx]
+        model = self.models[worker_id]
+        while True:
+            item = await queue.get()
+            if item is None:
+                queue.task_done()
+                break
+            request_id = item["request_id"]
+            chunk_idx = item["chunk_idx"]
+            chunk_text = item["chunk_text"]
+            future: asyncio.Future = item["future"]
+            synth_kwargs = item["synth_kwargs"]
+            logger.info(
+                "[%s] mms_worker=%d queue=%d chunk=%d start (%d chars)",
+                request_id,
+                worker_id,
+                queue_idx,
+                chunk_idx + 1,
+                len(chunk_text),
+            )
+            try:
+                async with self._synthesize_semaphore:
+                    wav = await self._synthesize_mms_with_fallback(
+                        model=model,
+                        text=chunk_text,
+                        **synth_kwargs,
+                    )
+                if not future.done():
+                    future.set_result(wav)
+            except Exception as exc:
+                logger.exception(
+                    "[%s] mms_worker=%d chunk=%d failed type=%s repr=%r",
+                    request_id,
+                    worker_id,
+                    chunk_idx + 1,
+                    type(exc).__name__,
+                    exc,
+                )
+                if not future.done():
+                    future.set_exception(exc)
+            finally:
+                queue.task_done()
+
+    async def synthesize_chunks(
+        self,
+        chunks: list[str],
+        request_id: str,
+        **synth_kwargs: Any,
+    ) -> list[bytes]:
+        if not self._started:
+            await self.initialize()
+        loop = asyncio.get_running_loop()
+        futures: list[asyncio.Future[bytes]] = []
+        for i, chunk_text in enumerate(chunks):
+            future: asyncio.Future[bytes] = loop.create_future()
+            queue_idx = i % self.queue_count
+            futures.append(future)
+            await self.queues[queue_idx].put(
+                {
+                    "request_id": request_id,
+                    "chunk_idx": i,
+                    "chunk_text": chunk_text,
+                    "future": future,
+                    "synth_kwargs": synth_kwargs,
+                }
+            )
+
+        gathered = await asyncio.gather(*futures, return_exceptions=True)
+        errors: list[str] = []
+        ordered_wavs: list[bytes] = []
+        for idx, item in enumerate(gathered):
+            if isinstance(item, Exception):
+                errors.append(f"chunk={idx + 1} type={type(item).__name__} repr={item!r}")
+            else:
+                ordered_wavs.append(item)
+        if errors:
+            raise RuntimeError(f"[{request_id}] chunk failures: " + "; ".join(errors))
+        return ordered_wavs
+
+    async def close(self) -> None:
+        for queue in self.queues:
+            await queue.put(None)
+        if self.workers:
+            await asyncio.gather(*self.workers, return_exceptions=True)
+        self.workers = []
+        self._started = False
+
+        seen_models: set[int] = set()
+        for model in self.models:
+            model_key = id(model)
+            if model_key in seen_models:
+                continue
+            seen_models.add(model_key)
+            await model.cleanup()
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Worker
+# ═════════════════════════════════════════════════════════════════════════════
+
 class PiperTTSWorker:
     """Worker for routed TTS requests."""
 
     def __init__(self):
         self.queue = QueueHandler()
+        # self.minio_handler = MinioHandler()  # DISABLED: MinIO upload commented out
+        self.tmp_audio_dir = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "tmp_tts_outputs",
+        )
+        os.makedirs(self.tmp_audio_dir, exist_ok=True)
+        self.mms_chunk_pool: Optional[MMSChunkQueuePool] = None
+        if MMS_ENABLE_PARALLEL_CHUNKING:
+            worker_count = max(1, MMS_MAX_CONCURRENT_CHUNKS)
+            queue_count = max(1, MMS_CHUNK_QUEUE_COUNT)
+            if MMS_MODEL_REPLICA_PER_WORKER:
+                mms_models = [MMSTTSModel() for _ in range(worker_count)]
+            else:
+                mms_models = [mms_model for _ in range(worker_count)]
+            max_parallel_generations = (
+                MMS_MAX_PARALLEL_GENERATIONS
+                if MMS_MAX_PARALLEL_GENERATIONS > 0
+                else worker_count
+            )
+            self.mms_chunk_pool = MMSChunkQueuePool(
+                mms_models,
+                queue_count=queue_count,
+                max_parallel_generations=max_parallel_generations,
+                fallback_to_piper=process_tts.enable_mms_fallback_to_piper,
+            )
 
     @staticmethod
     def _normalize_lang_code(language: Optional[str]) -> str:
@@ -163,13 +618,122 @@ class PiperTTSWorker:
                 model_engine = kokoro_model
             
             normalized_text = self._normalize_text_for_tts(text_input, lang_code)
-            wav_bytes = await process_tts.synthesize(
-                text=normalized_text,
-                language=lang_code,
-                voice=voice,
-                prompt_audio=prompt_audio,
-                prompt_text=prompt_text,
-            )
+
+            mms_voice = voice if voice else route.voice
+
+            model_start = time.time()
+            if route.engine == "kokoro":
+                logger.info(
+                    "[%s] text=%d chars → no chunk (%s)",
+                    request_id, len(normalized_text), route.engine,
+                )
+                wav_chunks = [
+                    await process_tts.synthesize(
+                        text=normalized_text,
+                        language=lang_code,
+                        voice=voice,
+                        prompt_audio=prompt_audio,
+                        prompt_text=prompt_text,
+                        trace_id=request_id,
+                    )
+                ]
+            elif route.engine == "mms":
+                chunks = split_text_into_chunks(
+                    normalized_text,
+                    max_chars=MMS_MAX_CHUNK_CHARS,
+                )
+                logger.info(
+                    "[%s] text=%d chars → mms chunks=%d (parallel=%s)",
+                    request_id,
+                    len(normalized_text),
+                    len(chunks),
+                    MMS_ENABLE_PARALLEL_CHUNKING,
+                )
+                if len(chunks) == 1:
+                    wav_chunks = [
+                        await process_tts.synthesize(
+                            text=chunks[0],
+                            language=lang_code,
+                            voice=voice,
+                            prompt_audio=prompt_audio,
+                            prompt_text=prompt_text,
+                            trace_id=request_id,
+                        )
+                    ]
+                elif MMS_ENABLE_PARALLEL_CHUNKING and self.mms_chunk_pool:
+                    wav_chunks = await self.mms_chunk_pool.synthesize_chunks(
+                        chunks=chunks,
+                        request_id=request_id,
+                        mms_language=route.language,
+                        mms_voice=mms_voice,
+                        fallback_language=lang_code,
+                        prompt_audio=prompt_audio,
+                        prompt_text=prompt_text,
+                        trace_id=request_id,
+                    )
+                else:
+                    wav_chunks = []
+                    for chunk in chunks:
+                        wav_chunks.append(
+                            await process_tts.synthesize(
+                                text=chunk,
+                                language=lang_code,
+                                voice=voice,
+                                prompt_audio=prompt_audio,
+                                prompt_text=prompt_text,
+                                trace_id=request_id,
+                            )
+                        )
+            else:
+                # Piper keeps chunking path.
+                chunks = split_text_into_chunks(
+                    normalized_text, max_chars=MAX_CHUNK_CHARS
+                )
+                logger.info(
+                    "[%s] text=%d chars → %d chunk(s)",
+                    request_id, len(normalized_text), len(chunks),
+                )
+
+                if len(chunks) == 1:
+                    wav_chunks = [
+                        await process_tts.synthesize(
+                            text=chunks[0],
+                            language=lang_code,
+                            voice=voice,
+                            prompt_audio=prompt_audio,
+                            prompt_text=prompt_text,
+                            trace_id=request_id,
+                        )
+                    ]
+                else:
+                    wav_chunks = await schedule_chunks(
+                        chunks=chunks,
+                        synthesize_fn=process_tts.synthesize,
+                        request_id=request_id,
+                        language=lang_code,
+                        voice=voice,
+                        prompt_audio=prompt_audio,
+                        prompt_text=prompt_text,
+                        trace_id=request_id,
+                    )
+
+            # ── Merge chunks into a single WAV ──────────────────────
+            model_time = time.time() - model_start
+            if len(wav_chunks) == 1:
+                wav_bytes = wav_chunks[0]
+            else:
+                silence_ms = MMS_CHUNK_SILENCE_MS if route.engine == "mms" else CHUNK_SILENCE_MS
+                wav_bytes = concatenate_wav_chunks(
+                    wav_chunks,
+                    target_rate=OUTPUT_SAMPLE_RATE,
+                    silence_ms=silence_ms,
+                )
+                logger.info(
+                    "[%s] merged %d chunks → %d bytes",
+                    request_id, len(wav_chunks), len(wav_bytes),
+                )
+
+            # ── Resample if needed ──────────────────────────────────
             if OUTPUT_SAMPLE_RATE > 0:
                 try:
                     wav_bytes, _ = self._resample_wav(wav_bytes, OUTPUT_SAMPLE_RATE)
@@ -180,19 +744,56 @@ class PiperTTSWorker:
                 output_rate = model_engine.sample_rate or OUTPUT_SAMPLE_RATE
 
             selected_model = route.engine
-            selected_voice = model_engine.voice_name
+            selected_voice = (
+                mms_voice or route.language
+                if route.engine == "mms"
+                else model_engine.voice_name
+            )
             audio_base64, audio_encoding, payload_size, original_size = self._encode_audio_base64(
                 wav_bytes
             )
-            
-            with open("audio.wav", "wb") as f:
-                f.write(wav_bytes)
+            wav_url = ""
+            # DISABLED: MinIO upload commented out
+            # if self.minio_handler.is_available():
+            #     tmp_wav_path = os.path.join(self.tmp_audio_dir, f"{request_id}.wav")
+            #     try:
+            #         with open(tmp_wav_path, "wb") as wav_file:
+            #             wav_file.write(wav_bytes)
+            #
+            #         wav_url, uploaded = await self.minio_handler.upload_async(
+            #             tmp_wav_path,
+            #             request_id,
+            #             folder="tts_results",
+            #         )
+            #         if uploaded:
+            #             logger.info("[%s] WAV uploaded: %s", request_id, wav_url)
+            #         else:
+            #             logger.warning("[%s] WAV upload failed", request_id)
+            #     except Exception as upload_error:
+            #         logger.error("[%s] WAV upload error: %s", request_id, upload_error)
+            #     finally:
+            #         try:
+            #             if os.path.exists(tmp_wav_path):
+            #                 os.remove(tmp_wav_path)
+            #         except Exception as cleanup_error:
+            #             logger.warning(
+            #                 "[%s] Failed to cleanup temp WAV: %s",
+            #                 request_id,
+            #                 cleanup_error,
+            #             )
+            # else:
+            #     logger.warning("[%s] MinIO is not available, skip WAV upload", request_id)
+
+            if TTS_DEBUG_SAVE_AUDIO:
+                with open("audio.wav", "wb") as f:
+                    f.write(wav_bytes)
 
             t1 = time.time()
             result = {
                 "request_id": request_id,
                 "status": "success",
-                "time_taken": t1 - t0,
+                "total_time": t1 - t0,
+                "model_time": model_time,
                 "is_success": True,
                 "model": selected_model,
                 "language": language,
@@ -204,6 +805,7 @@ class PiperTTSWorker:
                 "sample_rate": output_rate,
                 "audio_size_bytes": payload_size,
                 "audio_original_size_bytes": original_size,
+                "audio_url": wav_url,
                 "metadata": message,
             }
             return result
@@ -214,7 +816,8 @@ class PiperTTSWorker:
                 "request_id": request_id,
                 "status": "error",
                 "is_success": False,
-                "time_taken": t1 - t0,
+                "total_time": t1 - t0,
+                "model_time": 0,
                 "model": model_name,
                 "language": language,
                 "voice": voice,
@@ -228,6 +831,24 @@ class PiperTTSWorker:
         if setproctitle:
             setproctitle.setproctitle("TTS Worker")
         logger.info("🚀 Starting TTS Worker...")
+        logger.info(
+            "⚙️  Chunking config: max_concurrent=%d, max_chunk_chars=%d, silence_ms=%d",
+            MAX_CONCURRENT_TTS, MAX_CHUNK_CHARS, CHUNK_SILENCE_MS,
+        )
+        logger.info(
+            "⚙️  MMS chunk config: enabled=%s max_chunk_chars=%d workers=%d queues=%d replica_per_worker=%s max_parallel_generations=%d silence_ms=%d",
+            MMS_ENABLE_PARALLEL_CHUNKING,
+            MMS_MAX_CHUNK_CHARS,
+            MMS_MAX_CONCURRENT_CHUNKS,
+            MMS_CHUNK_QUEUE_COUNT,
+            MMS_MODEL_REPLICA_PER_WORKER,
+            (
+                MMS_MAX_PARALLEL_GENERATIONS
+                if MMS_MAX_PARALLEL_GENERATIONS > 0
+                else MMS_MAX_CONCURRENT_CHUNKS
+            ),
+            MMS_CHUNK_SILENCE_MS,
+        )
 
         try:
             await piper_model.initialize()
@@ -242,12 +863,29 @@ class PiperTTSWorker:
                     )
                 except Exception as warmup_error:
                     logger.warning("⚠️ Kokoro warmup failed for %s: %s", warmup_lang, warmup_error)
+
+            mms_warmup_langs = MMS_WARMUP_LANGS or [mms_model.default_language]
+            for warmup_lang in mms_warmup_langs:
+                try:
+                    t_start = time.time()
+                    await mms_model.warmup_language(warmup_lang)
+                    logger.info(
+                        "✅ MMS warmup done for %s in %.2fs",
+                        warmup_lang,
+                        time.time() - t_start,
+                    )
+                except Exception as warmup_error:
+                    logger.warning("⚠️ MMS warmup failed for %s: %s", warmup_lang, warmup_error)
+            if self.mms_chunk_pool:
+                await self.mms_chunk_pool.initialize()
             await self.queue.consume_messages_with_timeout_protection(self.handle_request)
             logger.info("✅ Worker ready, waiting for messages...")
             await asyncio.Event().wait()
         except KeyboardInterrupt:
             logger.info("🛑 Shutting down...")
         finally:
+            if self.mms_chunk_pool:
+                await self.mms_chunk_pool.close()
             await piper_model.cleanup()
             await mms_model.cleanup()
             await kokoro_model.cleanup()

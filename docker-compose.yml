@@ -1,9 +1,11 @@
 services:
   piper-tts-worker:
+    image: piper-tts-worker:latest
     build:
       context: .
       dockerfile: Dockerfile
     container_name: piper-tts-worker
+    gpus: all
     env_file:
       - .env
     extra_hosts:

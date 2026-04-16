@@ -10,6 +10,8 @@ Route language to one of 3 engines:
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
+import os
 from typing import Optional
 
 from lang_dict import LANG_CODES
@@ -51,9 +53,14 @@ class ProcessTTS:
         mms_model: Optional[MMSTTSModel] = None,
         kokoro_model: Optional[KokoroTTSModel] = None,
     ) -> None:
+        self._logger = logging.getLogger(__name__)
         self.piper_model = piper_model or PiperTTSModel()
         self.mms_model = mms_model or MMSTTSModel()
         self.kokoro_model = kokoro_model or KokoroTTSModel()
+        self.enable_mms_fallback_to_piper = (
+            os.getenv("TTS_MMS_FALLBACK_TO_PIPER", "1").strip().lower()
+            in {"1", "true", "yes", "on"}
+        )
         reserved_langs = set(self.confkokoro) | set(self.confmms)
         self.confpiper = {
             code: {"language": code}
@@ -105,6 +112,7 @@ class ProcessTTS:
         voice: Optional[str] = None,
         prompt_audio: Optional[str] = None,
         prompt_text: Optional[str] = None,
+        trace_id: Optional[str] = None,
     ) -> bytes:
         """
         Synthesize speech with routed engine.
@@ -124,16 +132,45 @@ class ProcessTTS:
                 voice=final_voice,
                 prompt_audio=prompt_audio,
                 prompt_text=prompt_text,
+                trace_id=trace_id,
             )
 
         if route.engine == "mms":
-            return await self.mms_model.synthesize(
-                text=text,
-                language=route.language,
-                voice=final_voice,
-                prompt_audio=prompt_audio,
-                prompt_text=prompt_text,
-            )
+            try:
+                return await self.mms_model.synthesize(
+                    text=text,
+                    language=route.language,
+                    voice=final_voice,
+                    prompt_audio=prompt_audio,
+                    prompt_text=prompt_text,
+                    trace_id=trace_id,
+                )
+            except Exception as exc:
+                msg = str(exc).lower()
+                should_fallback = (
+                    self.enable_mms_fallback_to_piper
+                    and (
+                        "narrow(): length must be non-negative" in msg
+                        or "non-roman" in msg
+                        or "uroman" in msg
+                    )
+                )
+                if not should_fallback:
+                    raise
+
+                self._logger.warning(
+                    "MMS failed for language=%s (%s). Falling back to Piper.",
+                    language,
+                    exc,
+                )
+                # language here is original ISO-639-1 from worker (e.g. "ko")
+                return await self.piper_model.synthesize(
+                    text=text,
+                    language=language,
+                    voice=None,
+                    prompt_audio=prompt_audio,
+                    prompt_text=prompt_text,
+                )
 
         return await self.piper_model.synthesize(
             text=text,

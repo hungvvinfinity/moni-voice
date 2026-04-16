@@ -10,7 +10,5 @@ __pycache__
 *.wav
 *.mp3
 *.flac
-.env
-.env.*
 .vscode
 .idea
