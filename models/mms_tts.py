@@ -8,6 +8,7 @@ Environment variables:
 """
 
 import asyncio
+import gc
 import io
 import logging
 import os
@@ -32,6 +33,11 @@ class MMSTTSModel:
     async def initialize(self) -> None:
         """Initialize and preload default MMS checkpoint."""
         await self._ensure_model_loaded(self.default_language)
+
+    async def warmup_language(self, language: str) -> None:
+        """Preload a specific MMS language checkpoint."""
+        lang_code = self._resolve_language(language=language, voice=None)
+        await self._ensure_model_loaded(lang_code)
 
     def _resolve_language(self, language: str, voice: Optional[str]) -> str:
         """Resolve target language code (voice can override language)."""
@@ -97,6 +103,7 @@ class MMSTTSModel:
         voice: Optional[str] = None,
         prompt_audio: Optional[str] = None,
         prompt_text: Optional[str] = None,
+        trace_id: Optional[str] = None,
     ) -> bytes:
         """Synthesize speech from text and return WAV bytes."""
         _ = prompt_audio
@@ -143,6 +150,30 @@ class MMSTTSModel:
         self._model = None
         self._tokenizer = None
         self.voice_name = None
+
+    async def release_runtime_cache(self) -> None:
+        """Release currently loaded MMS checkpoint to reduce VRAM pressure."""
+        async with self._load_lock:
+            old_model = self._model
+            old_tokenizer = self._tokenizer
+            self._model = None
+            self._tokenizer = None
+            self.voice_name = None
+            if old_model is not None:
+                try:
+                    old_model.cpu()
+                except Exception:
+                    pass
+            del old_model
+            del old_tokenizer
+        gc.collect()
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":

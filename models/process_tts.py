@@ -132,7 +132,6 @@ class ProcessTTS:
                 voice=final_voice,
                 prompt_audio=prompt_audio,
                 prompt_text=prompt_text,
-                trace_id=trace_id,
             )
 
         if route.engine == "mms":
@@ -143,7 +142,6 @@ class ProcessTTS:
                     voice=final_voice,
                     prompt_audio=prompt_audio,
                     prompt_text=prompt_text,
-                    trace_id=trace_id,
                 )
             except Exception as exc:
                 msg = str(exc).lower()

@@ -1,12 +1,17 @@
 import asyncio
 import os
 import logging
+import gc
+import contextlib
+import subprocess
 import base64
 import io
 import re
 import wave
 import audioop
+from pathlib import Path
 from typing import Optional, Callable, Any
+import psutil
 from queue_handler import QueueHandler
 from lang_dict import LANG_CODES
 from models.kokoro_tts import KokoroTTSModel
@@ -68,6 +73,21 @@ MMS_CHUNK_QUEUE_COUNT = int(
     )
 )
 MMS_CHUNK_SILENCE_MS = int(os.getenv("MMS_CHUNK_SILENCE_MS", str(CHUNK_SILENCE_MS)))
+TTS_WARMUP_KOKORO_ENABLED = _env_bool("TTS_WARMUP_KOKORO_ENABLED", "1")
+TTS_WARMUP_MMS_ENABLED = _env_bool("TTS_WARMUP_MMS_ENABLED", "1")
+TTS_FORCE_RELEASE_VRAM = _env_bool("TTS_FORCE_RELEASE_VRAM", "0")
+TTS_RELEASE_VRAM_EVERY_N_REQUESTS = max(
+    0,
+    int(os.getenv("TTS_RELEASE_VRAM_EVERY_N_REQUESTS", "0")),
+)
+TTS_RELEASE_KEEP_LAST_PIPER_VOICE = _env_bool("TTS_RELEASE_KEEP_LAST_PIPER_VOICE", "0")
+TTS_RELEASE_ALL_ENGINES = _env_bool("TTS_RELEASE_ALL_ENGINES", "1")
+TTS_VRAM_LIMIT_MB = max(0, int(os.getenv("TTS_VRAM_LIMIT_MB", "20480")))
+TTS_VRAM_WATCHDOG_ENABLED = _env_bool("TTS_VRAM_WATCHDOG_ENABLED", "1")
+TTS_VRAM_WATCH_INTERVAL_SEC = max(0.2, float(os.getenv("TTS_VRAM_WATCH_INTERVAL_SEC", "1")))
+TTS_VRAM_RELEASE_COOLDOWN_SEC = max(0.0, float(os.getenv("TTS_VRAM_RELEASE_COOLDOWN_SEC", "3")))
+TTS_VRAM_FALLBACK_TO_GPU_TOTAL = _env_bool("TTS_VRAM_FALLBACK_TO_GPU_TOTAL", "1")
+TTS_VRAM_SINGLE_COMPUTE_FALLBACK = _env_bool("TTS_VRAM_SINGLE_COMPUTE_FALLBACK", "1")
 
 piper_model = PiperTTSModel()
 mms_model = MMSTTSModel()
@@ -498,6 +518,10 @@ class PiperTTSWorker:
         )
         os.makedirs(self.tmp_audio_dir, exist_ok=True)
         self.mms_chunk_pool: Optional[MMSChunkQueuePool] = None
+        self._handled_request_count = 0
+        self._vram_release_lock = asyncio.Lock()
+        self._last_vram_release_ts = 0.0
+        self._vram_watchdog_task: Optional[asyncio.Task] = None
         if MMS_ENABLE_PARALLEL_CHUNKING:
             worker_count = max(1, MMS_MAX_CONCURRENT_CHUNKS)
             queue_count = max(1, MMS_CHUNK_QUEUE_COUNT)
@@ -516,6 +540,230 @@ class PiperTTSWorker:
                 max_parallel_generations=max_parallel_generations,
                 fallback_to_piper=process_tts.enable_mms_fallback_to_piper,
             )
+
+    @staticmethod
+    def _parse_nvidia_smi_pid_usage(lines: str, tracked_pids: set[int]) -> int:
+        total = 0
+        for raw_line in lines.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            parts = [part.strip() for part in line.split(",", 1)]
+            if len(parts) != 2:
+                continue
+            try:
+                pid = int(parts[0])
+            except ValueError:
+                continue
+            if pid not in tracked_pids:
+                continue
+            token = parts[1].split()[0]
+            if token.upper() == "N/A":
+                continue
+            try:
+                total += int(token)
+            except ValueError:
+                continue
+        return total
+
+    @staticmethod
+    def _parse_nvidia_smi_compute_usage_values(lines: str) -> list[int]:
+        values: list[int] = []
+        for raw_line in lines.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            parts = [part.strip() for part in line.split(",", 1)]
+            if len(parts) != 2:
+                continue
+            token = parts[1].split()[0]
+            if token.upper() == "N/A":
+                continue
+            try:
+                values.append(int(token))
+            except ValueError:
+                continue
+        return values
+
+    @staticmethod
+    def _parse_nvidia_smi_gpu_usage(lines: str) -> int:
+        total = 0
+        for raw_line in lines.splitlines():
+            token = raw_line.strip().split()[0] if raw_line.strip() else ""
+            if not token or token.upper() == "N/A":
+                continue
+            try:
+                total += int(token)
+            except ValueError:
+                continue
+        return total
+
+    def _tracked_container_pids(self) -> set[int]:
+        current_pid = os.getpid()
+        pids: set[int] = set()
+
+        def collect_namespace_pids(pid: int) -> None:
+            pids.add(pid)
+            status_path = Path(f"/proc/{pid}/status")
+            try:
+                with status_path.open("r", encoding="utf-8") as f:
+                    for raw_line in f:
+                        if not raw_line.startswith("NSpid:"):
+                            continue
+                        for token in raw_line.split()[1:]:
+                            try:
+                                pids.add(int(token))
+                            except ValueError:
+                                continue
+                        break
+            except Exception:
+                return
+
+        collect_namespace_pids(current_pid)
+        try:
+            current = psutil.Process(current_pid)
+            for child in current.children(recursive=True):
+                collect_namespace_pids(child.pid)
+        except Exception:
+            pass
+        return pids
+
+    def _get_current_vram_mb(self) -> tuple[Optional[int], str]:
+        try:
+            tracked_pids = self._tracked_container_pids()
+            process_query = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--query-compute-apps=pid,used_gpu_memory",
+                    "--format=csv,noheader,nounits",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            if process_query.returncode == 0:
+                used_mb = self._parse_nvidia_smi_pid_usage(process_query.stdout, tracked_pids)
+                if used_mb > 0:
+                    return used_mb, "container_processes"
+                if TTS_VRAM_SINGLE_COMPUTE_FALLBACK:
+                    values = self._parse_nvidia_smi_compute_usage_values(process_query.stdout)
+                    if len(values) == 1:
+                        return values[0], "single_compute_process_fallback"
+
+            if TTS_VRAM_FALLBACK_TO_GPU_TOTAL:
+                gpu_query = subprocess.run(
+                    [
+                        "nvidia-smi",
+                        "--query-gpu=memory.used",
+                        "--format=csv,noheader,nounits",
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=2,
+                )
+                if gpu_query.returncode == 0:
+                    used_mb = self._parse_nvidia_smi_gpu_usage(gpu_query.stdout)
+                    return used_mb, "gpu_total_fallback"
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            return None, "unavailable"
+        except Exception:
+            return None, "unavailable"
+        return None, "unavailable"
+
+    async def _release_vram_now(self, request_id: str, reason: str) -> None:
+        async with self._vram_release_lock:
+            now = time.time()
+            if (
+                TTS_VRAM_RELEASE_COOLDOWN_SEC > 0
+                and (now - self._last_vram_release_ts) < TTS_VRAM_RELEASE_COOLDOWN_SEC
+            ):
+                return
+            self._last_vram_release_ts = now
+
+            keep_voice = piper_model.voice_name if TTS_RELEASE_KEEP_LAST_PIPER_VOICE else None
+            piper_evicted = await piper_model.release_voice_cache(keep_voice=keep_voice)
+            mms_released = False
+            kokoro_released = 0
+            if TTS_RELEASE_ALL_ENGINES:
+                try:
+                    await mms_model.release_runtime_cache()
+                    mms_released = True
+                except Exception:
+                    mms_released = False
+                try:
+                    kokoro_released = await kokoro_model.release_runtime_cache()
+                except Exception:
+                    kokoro_released = 0
+
+            gc.collect()
+            try:
+                import torch
+
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except Exception:
+                pass
+            after_used_mb, after_scope = self._get_current_vram_mb()
+            logger.warning(
+                "[%s] VRAM release done reason=%s (piper_evicted=%d keep_last_voice=%s mms_released=%s kokoro_released=%d vram_after_mb=%s scope=%s)",
+                request_id,
+                reason,
+                piper_evicted,
+                bool(keep_voice),
+                mms_released,
+                kokoro_released,
+                after_used_mb if after_used_mb is not None else "n/a",
+                after_scope,
+            )
+
+    async def _maybe_release_vram(self, request_id: str) -> None:
+        self._handled_request_count += 1
+        used_mb, scope = self._get_current_vram_mb()
+        over_vram_limit = TTS_VRAM_LIMIT_MB > 0 and used_mb is not None and used_mb > TTS_VRAM_LIMIT_MB
+        if used_mb is not None:
+            logger.info(
+                "[%s] VRAM usage=%dMB scope=%s limit=%dMB",
+                request_id,
+                used_mb,
+                scope,
+                TTS_VRAM_LIMIT_MB,
+            )
+
+        should_release = TTS_FORCE_RELEASE_VRAM or over_vram_limit
+        if (
+            not should_release
+            and TTS_RELEASE_VRAM_EVERY_N_REQUESTS > 0
+            and self._handled_request_count % TTS_RELEASE_VRAM_EVERY_N_REQUESTS == 0
+        ):
+            should_release = True
+        if not should_release:
+            return
+
+        reason = "force_or_periodic"
+        if over_vram_limit:
+            reason = f"limit_exceeded used={used_mb}MB limit={TTS_VRAM_LIMIT_MB}MB scope={scope}"
+        await self._release_vram_now(request_id=request_id, reason=reason)
+
+    async def _vram_watchdog_loop(self) -> None:
+        while True:
+            try:
+                await asyncio.sleep(TTS_VRAM_WATCH_INTERVAL_SEC)
+                if TTS_VRAM_LIMIT_MB <= 0:
+                    continue
+                used_mb, scope = self._get_current_vram_mb()
+                if used_mb is None:
+                    continue
+                if used_mb > TTS_VRAM_LIMIT_MB:
+                    await self._release_vram_now(
+                        request_id="vram-watchdog",
+                        reason=f"limit_exceeded used={used_mb}MB limit={TTS_VRAM_LIMIT_MB}MB scope={scope}",
+                    )
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.debug("VRAM watchdog error: %s", exc)
 
     @staticmethod
     def _normalize_lang_code(language: Optional[str]) -> str:
@@ -808,11 +1056,12 @@ class PiperTTSWorker:
                 "audio_url": wav_url,
                 "metadata": message,
             }
+            await self._maybe_release_vram(request_id)
             return result
         except Exception as e:
             logger.error(f"Error processing message: {e}")
             t1 = time.time()
-            return {
+            result = {
                 "request_id": request_id,
                 "status": "error",
                 "is_success": False,
@@ -825,6 +1074,8 @@ class PiperTTSWorker:
                 "error_status": str(e),
                 "metadata": message,
             }
+            await self._maybe_release_vram(request_id)
+            return result
 
     async def run(self):
         """Run the worker - main entry point"""
@@ -849,41 +1100,63 @@ class PiperTTSWorker:
             ),
             MMS_CHUNK_SILENCE_MS,
         )
+        logger.info(
+            "⚙️  VRAM guard: limit_mb=%d watchdog=%s interval=%.1fs cooldown=%.1fs fallback_total=%s single_compute_fallback=%s release_all_engines=%s",
+            TTS_VRAM_LIMIT_MB,
+            TTS_VRAM_WATCHDOG_ENABLED,
+            TTS_VRAM_WATCH_INTERVAL_SEC,
+            TTS_VRAM_RELEASE_COOLDOWN_SEC,
+            TTS_VRAM_FALLBACK_TO_GPU_TOTAL,
+            TTS_VRAM_SINGLE_COMPUTE_FALLBACK,
+            TTS_RELEASE_ALL_ENGINES,
+        )
 
         try:
             await piper_model.initialize()
-            for warmup_lang in KOKORO_WARMUP_LANGS:
-                try:
-                    t_start = time.time()
-                    await kokoro_model.warmup_language(warmup_lang)
-                    logger.info(
-                        "✅ Kokoro warmup done for %s in %.2fs",
-                        warmup_lang,
-                        time.time() - t_start,
-                    )
-                except Exception as warmup_error:
-                    logger.warning("⚠️ Kokoro warmup failed for %s: %s", warmup_lang, warmup_error)
+            if TTS_WARMUP_KOKORO_ENABLED:
+                for warmup_lang in KOKORO_WARMUP_LANGS:
+                    try:
+                        t_start = time.time()
+                        await kokoro_model.warmup_language(warmup_lang)
+                        logger.info(
+                            "✅ Kokoro warmup done for %s in %.2fs",
+                            warmup_lang,
+                            time.time() - t_start,
+                        )
+                    except Exception as warmup_error:
+                        logger.warning("⚠️ Kokoro warmup failed for %s: %s", warmup_lang, warmup_error)
+            else:
+                logger.info("⚙️  Kokoro warmup disabled")
 
-            mms_warmup_langs = MMS_WARMUP_LANGS or [mms_model.default_language]
-            for warmup_lang in mms_warmup_langs:
-                try:
-                    t_start = time.time()
-                    await mms_model.warmup_language(warmup_lang)
-                    logger.info(
-                        "✅ MMS warmup done for %s in %.2fs",
-                        warmup_lang,
-                        time.time() - t_start,
-                    )
-                except Exception as warmup_error:
-                    logger.warning("⚠️ MMS warmup failed for %s: %s", warmup_lang, warmup_error)
+            if TTS_WARMUP_MMS_ENABLED:
+                mms_warmup_langs = MMS_WARMUP_LANGS or [mms_model.default_language]
+                for warmup_lang in mms_warmup_langs:
+                    try:
+                        t_start = time.time()
+                        await mms_model.warmup_language(warmup_lang)
+                        logger.info(
+                            "✅ MMS warmup done for %s in %.2fs",
+                            warmup_lang,
+                            time.time() - t_start,
+                        )
+                    except Exception as warmup_error:
+                        logger.warning("⚠️ MMS warmup failed for %s: %s", warmup_lang, warmup_error)
+            else:
+                logger.info("⚙️  MMS warmup disabled")
             if self.mms_chunk_pool:
                 await self.mms_chunk_pool.initialize()
+            if TTS_VRAM_WATCHDOG_ENABLED and TTS_VRAM_LIMIT_MB > 0:
+                self._vram_watchdog_task = asyncio.create_task(self._vram_watchdog_loop())
             await self.queue.consume_messages_with_timeout_protection(self.handle_request)
             logger.info("✅ Worker ready, waiting for messages...")
             await asyncio.Event().wait()
         except KeyboardInterrupt:
             logger.info("🛑 Shutting down...")
         finally:
+            if self._vram_watchdog_task:
+                self._vram_watchdog_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await self._vram_watchdog_task
             if self.mms_chunk_pool:
                 await self.mms_chunk_pool.close()
             await piper_model.cleanup()

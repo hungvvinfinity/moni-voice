@@ -1,19 +1,26 @@
 """
 Simple Piper TTS provider.
 
+Each voice model is loaded ONCE (1 ONNX session per voice) and shared across
+all worker threads.  ``replicas`` controls only the number of concurrent
+worker threads in the ThreadPoolExecutor — NOT the number of model copies.
+This keeps VRAM usage low: loading 20 voices with replicas=4 still creates
+only 20 ONNX sessions, not 80.
+
 Environment variables:
     PIPER_VOICE: Default voice model name (default: en_US-lessac-medium)
     PIPER_MODELS_DIR: Directory for voice models (default: ./piper_voices)
-    PIPER_REPLICAS: Piper replicas count (fallback to TTS_MODEL_REPLICAS)
-    PIPER_EXECUTOR_WORKERS: Piper executor workers (fallback to TTS_MODEL_EXECUTOR_WORKERS)
+    PIPER_REPLICAS: Concurrent worker count (fallback to TTS_MODEL_REPLICAS)
+    PIPER_EXECUTOR_WORKERS: Executor pool size (fallback to TTS_MODEL_EXECUTOR_WORKERS)
     TTS_USE_CUDA: Shared CUDA switch for all engines (1/0/auto)
-    TTS_MODEL_REPLICAS: Shared replicas count for all engines
+    TTS_MODEL_REPLICAS: Shared concurrent worker count for all engines
     TTS_MODEL_EXECUTOR_WORKERS: Shared executor workers for all engines
 """
 
 from __future__ import annotations
 
 import asyncio
+import gc
 import io
 import json
 import logging
@@ -58,7 +65,7 @@ class PiperTTSModel:
         self.voice: Optional[PiperVoice] = None
         self.sample_rate = 22050
         self._load_lock = asyncio.Lock()
-        # Voice cache: {voice_name: {"voices": [...], "queue": Queue, "sample_rate": int}}
+        # Voice cache: {voice_name: {"voice": PiperVoice, "sample_rate": int}}
         self._voice_cache: dict[str, dict] = {}
         self._executor = ThreadPoolExecutor(
             max_workers=self.executor_workers,
@@ -109,7 +116,7 @@ class PiperTTSModel:
         # Fast path: already cached, no lock needed
         if voice_name in self._voice_cache:
             entry = self._voice_cache[voice_name]
-            self.voice = entry["voices"][0]
+            self.voice = entry["voice"]
             self.voice_name = voice_name
             self.sample_rate = entry["sample_rate"]
             return
@@ -118,7 +125,7 @@ class PiperTTSModel:
             # Double-check after acquiring lock
             if voice_name in self._voice_cache:
                 entry = self._voice_cache[voice_name]
-                self.voice = entry["voices"][0]
+                self.voice = entry["voice"]
                 self.voice_name = voice_name
                 self.sample_rate = entry["sample_rate"]
                 return
@@ -130,40 +137,28 @@ class PiperTTSModel:
             if not model_file.exists() or not config_file.exists():
                 await self._download_voice(voice_name, self.models_dir)
 
-            self._logger.info("Loading Piper voice: %s (replicas=%d)", voice_name, self.replicas)
-            voices: list[PiperVoice] = []
-            for replica_idx in range(self.replicas):
-                self._logger.info(
-                    "Loading Piper replica %d/%d for voice %s",
-                    replica_idx + 1,
-                    self.replicas,
-                    voice_name,
-                )
-                voices.append(
-                    PiperVoice.load(
-                        str(model_file),
-                        str(config_file),
-                        use_cuda=self.use_cuda,
-                    )
-                )
-
-            queue: asyncio.Queue[int] = asyncio.Queue(maxsize=self.replicas)
-            for idx in range(self.replicas):
-                queue.put_nowait(idx)
+            self._logger.info(
+                "Loading Piper voice: %s (1 session, %d concurrent workers)",
+                voice_name, self.replicas,
+            )
+            voice_instance = PiperVoice.load(
+                str(model_file),
+                str(config_file),
+                use_cuda=self.use_cuda,
+            )
 
             self._voice_cache[voice_name] = {
-                "voices": voices,
-                "queue": queue,
-                "sample_rate": voices[0].config.sample_rate,
+                "voice": voice_instance,
+                "sample_rate": voice_instance.config.sample_rate,
             }
             self._logger.info(
-                "Cached Piper voice: %s (%d replicas, total cached voices: %d)",
+                "Cached Piper voice: %s (workers=%d, total cached voices: %d)",
                 voice_name, self.replicas, len(self._voice_cache),
             )
 
-            self.voice = voices[0]
+            self.voice = voice_instance
             self.voice_name = voice_name
-            self.sample_rate = voices[0].config.sample_rate
+            self.sample_rate = voice_instance.config.sample_rate
 
     async def _download_voice(self, voice_name: str, models_dir: Path) -> None:
         try:
@@ -201,20 +196,8 @@ class PiperTTSModel:
 
         cache_entry = self._voice_cache.get(selected_voice)
         if not cache_entry:
-            raise RuntimeError("Piper voice replicas are not initialized")
-        voices = cache_entry["voices"]
-        replica_queue: asyncio.Queue[int] = cache_entry["queue"]
-
-        replica_idx: Optional[int] = None
-        if self.replicas == 1:
-            voice_instance = voices[0]
-        else:
-            t_wait_replica_start = perf_counter()
-            replica_idx = await replica_queue.get()
-            t_wait_replica = perf_counter() - t_wait_replica_start
-            voice_instance = voices[replica_idx]
-        if self.replicas == 1:
-            t_wait_replica = 0.0
+            raise RuntimeError("Piper voice is not initialized")
+        voice_instance = cache_entry["voice"]
 
         loop = asyncio.get_running_loop()
         perf: dict[str, float] = {}
@@ -232,37 +215,55 @@ class PiperTTSModel:
             perf["executor_compute_s"] = perf_counter() - t_exec_start
             return wav_value
 
-        try:
-            t_executor_start = perf_counter()
-            wav_bytes = await loop.run_in_executor(self._executor, generate)
-            t_executor = perf_counter() - t_executor_start
-            t_total = perf_counter() - t_total_start
-            self._logger.info(
-                (
-                    "[perf][piper][%s] chars=%d voice=%s replica=%s "
-                    "wait_voice=%.3fs wait_replica=%.3fs executor=%.3fs "
-                    "synthesize=%.3fs wav=%.3fs total=%.3fs"
-                ),
-                req,
-                len(text),
-                selected_voice,
-                replica_idx if replica_idx is not None else 0,
-                t_wait_voice,
-                t_wait_replica,
-                t_executor,
-                perf.get("synthesize_s", 0.0),
-                perf.get("wav_extract_s", 0.0),
-                t_total,
-            )
-            return wav_bytes
-        finally:
-            if replica_idx is not None:
-                cache_entry = self._voice_cache.get(selected_voice)
-                if cache_entry:
-                    cache_entry["queue"].put_nowait(replica_idx)
+        t_executor_start = perf_counter()
+        wav_bytes = await loop.run_in_executor(self._executor, generate)
+        t_executor = perf_counter() - t_executor_start
+        t_total = perf_counter() - t_total_start
+        self._logger.info(
+            (
+                "[perf][piper][%s] chars=%d voice=%s "
+                "wait_voice=%.3fs executor=%.3fs "
+                "synthesize=%.3fs wav=%.3fs total=%.3fs"
+            ),
+            req,
+            len(text),
+            selected_voice,
+            t_wait_voice,
+            t_executor,
+            perf.get("synthesize_s", 0.0),
+            perf.get("wav_extract_s", 0.0),
+            t_total,
+        )
+        return wav_bytes
 
     async def cleanup(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)
         self._voice_cache.clear()
         self.voice = None
         self.voice_name = None
+
+    async def release_voice_cache(self, keep_voice: Optional[str] = None) -> int:
+        """Release cached Piper voices and return number of evicted entries."""
+        evicted = 0
+        async with self._load_lock:
+            keys = list(self._voice_cache.keys())
+            keep = keep_voice.strip() if keep_voice else None
+            for voice_name in keys:
+                if keep and voice_name == keep:
+                    continue
+                entry = self._voice_cache.pop(voice_name, None)
+                if entry is not None:
+                    evicted += 1
+
+            if keep and keep in self._voice_cache:
+                entry = self._voice_cache[keep]
+                self.voice = entry["voice"]
+                self.voice_name = keep
+                self.sample_rate = entry["sample_rate"]
+            elif not self._voice_cache:
+                self.voice = None
+                self.voice_name = None
+
+        if evicted > 0:
+            gc.collect()
+        return evicted

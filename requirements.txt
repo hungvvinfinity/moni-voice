@@ -14,3 +14,4 @@ misaki[ja]
 onnxruntime-gpu
 uroman
 minio
+psutil

@@ -11,7 +11,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ./piper_voices:/app/piper_voices
+      - ./ai-piper-tts/piper_voices:/app/piper_voices
     restart: unless-stopped
     deploy:
       resources:

@@ -12,6 +12,7 @@ Environment variables:
 from __future__ import annotations
 
 import asyncio
+import gc
 import io
 import logging
 import os
@@ -148,3 +149,18 @@ class KokoroTTSModel:
         """Cleanup resources."""
         self._pipelines.clear()
         self.voice_name = None
+
+    async def release_runtime_cache(self) -> int:
+        """Release loaded Kokoro pipelines and return number of evicted pipelines."""
+        async with self._load_lock:
+            released = len(self._pipelines)
+            self._pipelines.clear()
+        gc.collect()
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
+        return released
