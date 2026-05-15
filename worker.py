@@ -522,24 +522,6 @@ class PiperTTSWorker:
         self._vram_release_lock = asyncio.Lock()
         self._last_vram_release_ts = 0.0
         self._vram_watchdog_task: Optional[asyncio.Task] = None
-        if MMS_ENABLE_PARALLEL_CHUNKING:
-            worker_count = max(1, MMS_MAX_CONCURRENT_CHUNKS)
-            queue_count = max(1, MMS_CHUNK_QUEUE_COUNT)
-            if MMS_MODEL_REPLICA_PER_WORKER:
-                mms_models = [MMSTTSModel() for _ in range(worker_count)]
-            else:
-                mms_models = [mms_model for _ in range(worker_count)]
-            max_parallel_generations = (
-                MMS_MAX_PARALLEL_GENERATIONS
-                if MMS_MAX_PARALLEL_GENERATIONS > 0
-                else worker_count
-            )
-            self.mms_chunk_pool = MMSChunkQueuePool(
-                mms_models,
-                queue_count=queue_count,
-                max_parallel_generations=max_parallel_generations,
-                fallback_to_piper=process_tts.enable_mms_fallback_to_piper,
-            )
 
     @staticmethod
     def _parse_nvidia_smi_pid_usage(lines: str, tracked_pids: set[int]) -> int:
@@ -867,10 +849,8 @@ class PiperTTSWorker:
             
             normalized_text = self._normalize_text_for_tts(text_input, lang_code)
 
-            mms_voice = voice if voice else route.voice
-
             model_start = time.time()
-            if route.engine == "kokoro":
+            if route.engine in {"kokoro", "mms"}:
                 logger.info(
                     "[%s] text=%d chars → no chunk (%s)",
                     request_id, len(normalized_text), route.engine,
@@ -882,56 +862,8 @@ class PiperTTSWorker:
                         voice=voice,
                         prompt_audio=prompt_audio,
                         prompt_text=prompt_text,
-                        trace_id=request_id,
                     )
                 ]
-            elif route.engine == "mms":
-                chunks = split_text_into_chunks(
-                    normalized_text,
-                    max_chars=MMS_MAX_CHUNK_CHARS,
-                )
-                logger.info(
-                    "[%s] text=%d chars → mms chunks=%d (parallel=%s)",
-                    request_id,
-                    len(normalized_text),
-                    len(chunks),
-                    MMS_ENABLE_PARALLEL_CHUNKING,
-                )
-                if len(chunks) == 1:
-                    wav_chunks = [
-                        await process_tts.synthesize(
-                            text=chunks[0],
-                            language=lang_code,
-                            voice=voice,
-                            prompt_audio=prompt_audio,
-                            prompt_text=prompt_text,
-                            trace_id=request_id,
-                        )
-                    ]
-                elif MMS_ENABLE_PARALLEL_CHUNKING and self.mms_chunk_pool:
-                    wav_chunks = await self.mms_chunk_pool.synthesize_chunks(
-                        chunks=chunks,
-                        request_id=request_id,
-                        mms_language=route.language,
-                        mms_voice=mms_voice,
-                        fallback_language=lang_code,
-                        prompt_audio=prompt_audio,
-                        prompt_text=prompt_text,
-                        trace_id=request_id,
-                    )
-                else:
-                    wav_chunks = []
-                    for chunk in chunks:
-                        wav_chunks.append(
-                            await process_tts.synthesize(
-                                text=chunk,
-                                language=lang_code,
-                                voice=voice,
-                                prompt_audio=prompt_audio,
-                                prompt_text=prompt_text,
-                                trace_id=request_id,
-                            )
-                        )
             else:
                 # Piper keeps chunking path.
                 chunks = split_text_into_chunks(
@@ -950,7 +882,6 @@ class PiperTTSWorker:
                             voice=voice,
                             prompt_audio=prompt_audio,
                             prompt_text=prompt_text,
-                            trace_id=request_id,
                         )
                     ]
                 else:
@@ -962,7 +893,6 @@ class PiperTTSWorker:
                         voice=voice,
                         prompt_audio=prompt_audio,
                         prompt_text=prompt_text,
-                        trace_id=request_id,
                     )
 
             # ── Merge chunks into a single WAV ──────────────────────
@@ -970,11 +900,10 @@ class PiperTTSWorker:
             if len(wav_chunks) == 1:
                 wav_bytes = wav_chunks[0]
             else:
-                silence_ms = MMS_CHUNK_SILENCE_MS if route.engine == "mms" else CHUNK_SILENCE_MS
                 wav_bytes = concatenate_wav_chunks(
                     wav_chunks,
                     target_rate=OUTPUT_SAMPLE_RATE,
-                    silence_ms=silence_ms,
+                    silence_ms=CHUNK_SILENCE_MS,
                 )
                 logger.info(
                     "[%s] merged %d chunks → %d bytes",
@@ -992,11 +921,7 @@ class PiperTTSWorker:
                 output_rate = model_engine.sample_rate or OUTPUT_SAMPLE_RATE
 
             selected_model = route.engine
-            selected_voice = (
-                mms_voice or route.language
-                if route.engine == "mms"
-                else model_engine.voice_name
-            )
+            selected_voice = model_engine.voice_name
             audio_base64, audio_encoding, payload_size, original_size = self._encode_audio_base64(
                 wav_bytes
             )

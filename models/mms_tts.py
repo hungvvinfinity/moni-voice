@@ -103,7 +103,6 @@ class MMSTTSModel:
         voice: Optional[str] = None,
         prompt_audio: Optional[str] = None,
         prompt_text: Optional[str] = None,
-        trace_id: Optional[str] = None,
     ) -> bytes:
         """Synthesize speech from text and return WAV bytes."""
         _ = prompt_audio
