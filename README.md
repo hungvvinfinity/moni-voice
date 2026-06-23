@@ -130,3 +130,4 @@ The worker publishes to `TTS_RESULT_EXCHANGE` (header `type=process_tts_piper`) 
 - `worker.py` currently writes a debug file `audio.wav` after each request.
 - Piper voice selection uses `piper_voice_map.json` and falls back to default voice when no language mapping exists.
 - `torch` and `transformers` are heavy dependencies; plan memory accordingly (GPU optional but recommended for performance).
+# moni-voice
