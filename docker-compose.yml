@@ -1,10 +1,10 @@
 services:
-  piper-tts-worker:
-    image: piper-tts-worker:latest
+  piper-tts-worker-release:
+    image: piper-tts-worker:release
     build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: piper-tts-worker
+      context: ..
+      dockerfile: voice-worker/Dockerfile
+    pid: "host"
     gpus: all
     env_file:
       - .env
@@ -14,6 +14,7 @@ services:
       - ./ai-piper-tts/piper_voices:/app/piper_voices
     restart: unless-stopped
     deploy:
+      replicas: 1
       resources:
         reservations:
           devices:

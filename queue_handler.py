@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class QueueHandler:
-    """Handle RabbitMQ operations"""
+    """Handle RabbitMQ operations for OmniVoice"""
     
     def __init__(self):
         self.host = os.getenv('RABBITMQ_HOST', 'localhost')
@@ -20,47 +20,44 @@ class QueueHandler:
         self.user = os.getenv('RABBITMQ_USER', 'guest')
         self.password = os.getenv('RABBITMQ_PASS', 'guest')
         self.prefetch_count = int(os.getenv('RABBITMQ_PREFETCH_COUNT', 1))
-        self.consumer_timeout_seconds = int(os.getenv('RABBITMQ_CONSUMER_TIMEOUT', 30))
+        self.consumer_timeout_seconds = int(os.getenv('RABBITMQ_CONSUMER_TIMEOUT', 300))
         
-        # Queue names
-        self.tts_request_queue = os.getenv(
-            "TTS_QUEUE_REQUEST",
-            os.getenv("TTS_QUEUE_REQUEST", "AI_TTS_PIPER_QUEUE_IN"),
-        )
-
-        # TTS request/result exchanges
-        self.tts_request_exchange = os.getenv(
-            "TTS_REQUEST_EXCHANGE",
-            os.getenv("TTS_REQUEST_EXCHANGE", "AI_TTS_PIPER_EXCHANGE_INPUT"),
-        )
-        self.tts_result_queue = os.getenv(
-            "TTS_RESULT_QUEUE",
-            os.getenv("TTS_RESULT_QUEUE", "AI_TTS_PIPER_QUEUE_OUT"),
-        )
-        self.tts_result_exchange = os.getenv(
-            "TTS_RESULT_EXCHANGE",
-                os.getenv("TTS_RESULT_EXCHANGE", "AI_TTS_PIPER_EXCHANGE_RESULT"),
-        )
-
-        # Fixed workflow types per exchange
-        self.workflow_type_single = os.getenv("TTS_WORKFLOW_SINGLE", "process_tts_piper")
+        # Queue & Exchange names
+        self.tts_request_queue = os.getenv("OMNIVOICE_QUEUE_REQUEST", os.getenv("TTS_QUEUE_REQUEST", "AI_TTS_OMNIVOICE_QUEUE_IN"))
+        self.tts_request_exchange = os.getenv("OMNIVOICE_REQUEST_EXCHANGE", os.getenv("TTS_REQUEST_EXCHANGE", "AI_TTS_OMNIVOICE_EXCHANGE_INPUT"))
+        self.tts_result_queue = os.getenv("OMNIVOICE_RESULT_QUEUE", os.getenv("TTS_RESULT_QUEUE", "AI_TTS_OMNIVOICE_QUEUE_OUT"))
+        self.tts_result_exchange = os.getenv("OMNIVOICE_RESULT_EXCHANGE", os.getenv("TTS_RESULT_EXCHANGE", "AI_TTS_OMNIVOICE_EXCHANGE_RESULT"))
+        self.workflow_type_single = os.getenv("OMNIVOICE_WORKFLOW_SINGLE", os.getenv("TTS_WORKFLOW_SINGLE", "process_tts_omnivoice"))
 
         self.connection = None
         self.channel = None
-        # Store result exchange
         self.result_exchange_obj = None
+        self._structured_log = None
+
+    def set_structured_logger(self, structured_log) -> None:
+        """Inject StructuredLogManager."""
+        self._structured_log = structured_log
+
+    def _emit_service_error(self, exc: BaseException, origin: str, request_id=None) -> None:
+        if self._structured_log is None:
+            return
+        try:
+            self._structured_log.emit_service_error(
+                exc=exc, error_origin=origin, request_id=request_id
+            )
+        except Exception as inner_exc:
+            logger.warning("[json-log] service_error emit failed: %s", inner_exc)
     
     async def connect(self):
         """Connect to RabbitMQ and setup queues/exchanges"""
         try:
-            # Connect
-            connection_url = f"amqp://{self.user}:{self.password}@{self.host}:{self.port}/"
+            connection_url = f"amqp://{self.user}:{self.password}@{self.host}:{self.port}/?heartbeat=0"
             logger.info(f"Connecting to RabbitMQ at {connection_url}")
             self.connection = await aio_pika.connect_robust(connection_url)
             self.channel = await self.connection.channel()
             await self.channel.set_qos(prefetch_count=self.prefetch_count)
             
-            # Setup request exchanges
+            # Setup request exchange
             request_exchange_single = await self.channel.declare_exchange(
                 self.tts_request_exchange,
                 aio_pika.ExchangeType.HEADERS, 
@@ -78,9 +75,9 @@ class QueueHandler:
                 self.tts_request_queue, 
                 durable=True
             )
-            logger.info(f"📬 Connected to queue: {self.tts_request_queue}, Prefetch: {self.prefetch_count}")
+            logger.info(f"📬 Connected to request queue: {self.tts_request_queue}, Prefetch: {self.prefetch_count}")
             
-            # Bind request queue to request exchange.
+            # Bind request queue to request exchange
             await request_queue.bind(
                 request_exchange_single,
                 routing_key="", 
@@ -88,7 +85,7 @@ class QueueHandler:
             )
             logger.info(f"✅ Bound queue to exchange: {self.tts_request_exchange} (type={self.workflow_type_single})")
             
-            # Setup result queues
+            # Setup result queue
             result_queue = await self.channel.declare_queue(
                 self.tts_result_queue, 
                 durable=True
@@ -106,13 +103,14 @@ class QueueHandler:
                 "dlx_exchange", aio_pika.ExchangeType.DIRECT, durable=True
             )
             dlq = await self.channel.declare_queue(f"{self.tts_request_queue}_DEAD", durable=True)
-            await dlq.bind(dlx, routing_key="tts_piper.dlq")
+            await dlq.bind(dlx, routing_key="tts_omnivoice.dlq")
             
             logger.info(f"Connected to RabbitMQ - Request queue: {self.tts_request_queue}, prefetch: {self.prefetch_count}")
             return request_queue
             
         except Exception as e:
             logger.error(f"Failed to connect to RabbitMQ: {e}")
+            self._emit_service_error(e, origin="rabbitmq_consume")
             raise
     
     async def consume_messages_with_timeout_protection(self, message_handler: Callable):
@@ -122,10 +120,8 @@ class QueueHandler:
         
         async def process_message_with_dead_letter_fallback(message: aio_pika.IncomingMessage):
             try:
-                # Decode message
                 data = json.loads(message.body.decode())
                 request_id = data.get("request_id", "unknown")
-
                 exchange_name = message.exchange
                 
                 logger.info(
@@ -137,7 +133,6 @@ class QueueHandler:
                 start_time = datetime.now()
                 
                 async with message.process():
-                    # Process message using provided handler with timeout
                     try:
                         result = await asyncio.wait_for(
                             message_handler(data), 
@@ -150,22 +145,27 @@ class QueueHandler:
                         logger.error(f"❌ TIMEOUT! Request {request_id} exceeded {self.consumer_timeout_seconds}s (elapsed: {elapsed:.2f}s)")
                         result = {"success": False, "error": f"Processing timeout after {self.consumer_timeout_seconds}s", "request_id": request_id}
                     
-                    # Send result to result exchange
                     await self.send_result(result)
                     
+            except json.JSONDecodeError as jde:
+                raw_body = message.body.decode() if message.body else "empty body"
+                logger.error(f"Failed to decode message JSON: {jde}. Raw body: {raw_body}")
+                self._emit_service_error(jde, origin="rabbitmq_consume")
+                await message.reject(requeue=False)
             except asyncio.TimeoutError:
                 logger.error(f"❌ Message processing timeout after {self.consumer_timeout_seconds}s")
                 await message.reject(requeue=False)
             except Exception as e:
-                logger.error(f"Message processing failed: {e}")
+                raw_body = message.body.decode() if message.body else "empty body"
+                logger.error(f"Message processing failed: {e}. Raw body: {raw_body}")
+                self._emit_service_error(e, origin="rabbitmq_consume")
                 await message.reject(requeue=False)
         
-        # Start consuming
         await request_queue.consume(process_message_with_dead_letter_fallback)
         logger.info("Started consuming messages...")
     
     async def send_result(self, result: Dict[str, Any]):
-        """Send result to TTS result exchange."""
+        """Send result to result exchange."""
         target_exchange = self.result_exchange_obj
         exchange_name = self.tts_result_exchange
         workflow_type = self.workflow_type_single
@@ -175,10 +175,8 @@ class QueueHandler:
             return
         
         try:
-            # Add timestamp
             result["timestamp"] = datetime.now().isoformat()
             
-            # Create message
             message = aio_pika.Message(
                 json.dumps(result).encode(),
                 content_type="application/json",
@@ -186,7 +184,6 @@ class QueueHandler:
                 headers={"type": workflow_type}
             )
             
-            # Publish to appropriate exchange
             await target_exchange.publish(message, routing_key="")
             log_result = dict(result)
             audio_b64 = log_result.get("audio_base64")
@@ -199,6 +196,11 @@ class QueueHandler:
             
         except Exception as e:
             logger.error(f"Failed to send result to {exchange_name}: {e}")
+            self._emit_service_error(
+                e,
+                origin="rabbitmq_publish",
+                request_id=result.get("request_id") if isinstance(result, dict) else None,
+            )
     
     async def close(self):
         """Close connection"""

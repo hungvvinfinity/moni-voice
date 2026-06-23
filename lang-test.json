@@ -1,0 +1,642 @@
+[
+  {
+    "request_id": "tts-ar-JO-001",
+    "lang": "ar",
+    "text": "الطقس جميل اليوم."
+  },
+  {
+    "request_id": "tts-ar-JO-002",
+    "lang": "ar",
+    "text": "أحب تعلم التقنيات الجديدة واستخدامها في مشاريع حقيقية مفيدة."
+  },
+  {
+    "request_id": "tts-ar-JO-003",
+    "lang": "ar",
+    "text": "يتطور الذكاء الاصطناعي بسرعة كبيرة، ويساعد الناس في التعليم والطب والترجمة وتوليد الأصوات الطبيعية."
+  },
+  {
+    "request_id": "tts-ar-JO-004",
+    "lang": "ar",
+    "text": "في السنوات الأخيرة أصبحت أنظمة الذكاء الاصطناعي جزءا مهما من حياتنا اليومية، فهي تساعد الطلاب على التعلم، وتدعم الأطباء في تحليل البيانات، وتساعد المطورين على بناء تطبيقات أسرع وأكثر دقة."
+  },
+  {
+    "request_id": "tts-bg-BG-001",
+    "lang": "bg",
+    "text": "Днес времето е хубаво."
+  },
+  {
+    "request_id": "tts-bg-BG-002",
+    "lang": "bg",
+    "text": "Обичам да уча нови технологии и да ги използвам в реални проекти."
+  },
+  {
+    "request_id": "tts-bg-BG-003",
+    "lang": "bg",
+    "text": "Изкуственият интелект се развива бързо и помага в образованието, медицината, превода и синтеза на естествен глас."
+  },
+  {
+    "request_id": "tts-bg-BG-004",
+    "lang": "bg",
+    "text": "Съвременните системи за изкуствен интелект могат да обработват текст, изображения и звук, като по този начин улесняват работата на ученици, лекари, инженери и много други специалисти в ежедневните им задачи."
+  },
+  {
+    "request_id": "tts-cs-CZ-001",
+    "lang": "cs",
+    "text": "Dnes je hezké počasí."
+  },
+  {
+    "request_id": "tts-cs-CZ-002",
+    "lang": "cs",
+    "text": "Rád se učím nové technologie a používám je ve skutečných projektech."
+  },
+  {
+    "request_id": "tts-cs-CZ-003",
+    "lang": "cs",
+    "text": "Umělá inteligence se rychle rozvíjí a pomáhá ve vzdělávání, medicíně, překladu i syntéze přirozeného hlasu."
+  },
+  {
+    "request_id": "tts-cs-CZ-004",
+    "lang": "cs",
+    "text": "Moderní nástroje umělé inteligence dokážou zpracovávat text, obraz i zvuk, a proto jsou užitečné při výuce, vývoji softwaru, analýze dat i vytváření přístupnějších digitálních služeb."
+  },
+  {
+    "request_id": "tts-da-DK-001",
+    "lang": "da",
+    "text": "Vejret er dejligt i dag."
+  },
+  {
+    "request_id": "tts-da-DK-002",
+    "lang": "da",
+    "text": "Jeg kan godt lide at lære ny teknologi og bruge den i rigtige projekter."
+  },
+  {
+    "request_id": "tts-da-DK-003",
+    "lang": "da",
+    "text": "Kunstig intelligens udvikler sig hurtigt og hjælper inden for uddannelse, medicin, oversættelse og naturlig talesyntese."
+  },
+  {
+    "request_id": "tts-da-DK-004",
+    "lang": "da",
+    "text": "I dag bliver kunstig intelligens brugt til mange praktiske opgaver, fra at hjælpe elever med at lære hurtigere til at støtte virksomheder med kundeservice, dataanalyse, automatisering og udvikling af mere brugervenlige digitale produkter."
+  },
+  {
+    "request_id": "tts-de-DE-001",
+    "lang": "de",
+    "text": "Heute ist das Wetter sehr schön."
+  },
+  {
+    "request_id": "tts-de-DE-002",
+    "lang": "de",
+    "text": "Ich lerne gern neue Technologien und wende sie in echten Projekten an."
+  },
+  {
+    "request_id": "tts-de-DE-003",
+    "lang": "de",
+    "text": "Künstliche Intelligenz entwickelt sich schnell und unterstützt viele Bereiche wie Bildung, Medizin, Übersetzung und natürliche Sprachsynthese."
+  },
+  {
+    "request_id": "tts-de-DE-004",
+    "lang": "de",
+    "text": "Moderne KI-Systeme können Texte verstehen, Bilder analysieren, Sprache erzeugen und komplexe Aufgaben automatisieren, wodurch sie für Forschung, Softwareentwicklung, Kundenservice und barrierefreie Anwendungen immer wichtiger werden."
+  },
+  {
+    "request_id": "tts-el-GR-001",
+    "lang": "el",
+    "text": "Ο καιρός είναι πολύ καλός σήμερα."
+  },
+  {
+    "request_id": "tts-el-GR-002",
+    "lang": "el",
+    "text": "Μου αρέσει να μαθαίνω νέες τεχνολογίες και να τις χρησιμοποιώ σε πραγματικά έργα."
+  },
+  {
+    "request_id": "tts-el-GR-003",
+    "lang": "el",
+    "text": "Η τεχνητή νοημοσύνη αναπτύσσεται γρήγορα και βοηθά στην εκπαίδευση, την ιατρική, τη μετάφραση και τη σύνθεση φυσικής φωνής."
+  },
+  {
+    "request_id": "tts-el-GR-004",
+    "lang": "el",
+    "text": "Τα σύγχρονα συστήματα τεχνητής νοημοσύνης μπορούν να αναλύουν κείμενο, εικόνες και ήχο, προσφέροντας χρήσιμες λύσεις σε μαθητές, επαγγελματίες, ερευνητές και εταιρείες που θέλουν να αυτοματοποιήσουν πολύπλοκες διαδικασίες."
+  },
+  {
+    "request_id": "tts-en-US-001",
+    "lang": "en",
+    "text": "The weather is beautiful today."
+  },
+  {
+    "request_id": "tts-en-US-002",
+    "lang": "en",
+    "text": "I enjoy learning new technologies and applying them to real projects."
+  },
+  {
+    "request_id": "tts-en-US-003",
+    "lang": "en",
+    "text": "Artificial intelligence is developing rapidly and helping many fields such as education, healthcare, translation, image recognition, and natural voice synthesis."
+  },
+  {
+    "request_id": "tts-en-US-004",
+    "lang": "en",
+    "text": "Modern AI systems can understand text, analyze images, generate speech, summarize information, and support real users in practical workflows across education, healthcare, software development, accessibility, and customer service."
+  },
+  {
+    "request_id": "tts-es-ES-001",
+    "lang": "es",
+    "text": "Hoy hace muy buen tiempo."
+  },
+  {
+    "request_id": "tts-es-ES-002",
+    "lang": "es",
+    "text": "Me gusta aprender nuevas tecnologías y aplicarlas en proyectos reales."
+  },
+  {
+    "request_id": "tts-es-ES-003",
+    "lang": "es",
+    "text": "La inteligencia artificial avanza rápidamente y ayuda en la educación, la medicina, la traducción y la síntesis de voz natural."
+  },
+  {
+    "request_id": "tts-es-ES-004",
+    "lang": "es",
+    "text": "Los sistemas modernos de inteligencia artificial pueden analizar texto, imágenes y audio, lo que permite crear herramientas más útiles para estudiantes, médicos, desarrolladores, empresas y personas que necesitan servicios digitales más accesibles."
+  },
+  {
+    "request_id": "tts-fa-IR-001",
+    "lang": "fa",
+    "text": "امروز هوا بسیار خوب است."
+  },
+  {
+    "request_id": "tts-fa-IR-002",
+    "lang": "fa",
+    "text": "من یادگیری فناوری‌های جدید و استفاده از آن‌ها در پروژه‌های واقعی را دوست دارم."
+  },
+  {
+    "request_id": "tts-fa-IR-003",
+    "lang": "fa",
+    "text": "هوش مصنوعی به سرعت در حال پیشرفت است و در آموزش، پزشکی، ترجمه و تولید صدای طبیعی کاربردهای زیادی دارد."
+  },
+  {
+    "request_id": "tts-fa-IR-004",
+    "lang": "fa",
+    "text": "سامانه‌های هوش مصنوعی امروزی می‌توانند متن، تصویر و صدا را پردازش کنند و به همین دلیل در آموزش، تحلیل داده، توسعه نرم‌افزار، خدمات مشتری و ساخت ابزارهای دسترس‌پذیر نقش مهمی پیدا کرده‌اند."
+  },
+  {
+    "request_id": "tts-fi-FI-001",
+    "lang": "fi",
+    "text": "Sää on tänään kaunis."
+  },
+  {
+    "request_id": "tts-fi-FI-002",
+    "lang": "fi",
+    "text": "Pidän uusien teknologioiden oppimisesta ja niiden käyttämisestä oikeissa projekteissa."
+  },
+  {
+    "request_id": "tts-fi-FI-003",
+    "lang": "fi",
+    "text": "Tekoäly kehittyy nopeasti ja auttaa koulutuksessa, lääketieteessä, kääntämisessä sekä luonnollisen puheen tuottamisessa."
+  },
+  {
+    "request_id": "tts-fi-FI-004",
+    "lang": "fi",
+    "text": "Nykyaikaiset tekoälyjärjestelmät voivat käsitellä tekstiä, kuvia ja ääntä, joten niitä voidaan käyttää opetuksessa, asiakaspalvelussa, ohjelmistokehityksessä, saavutettavuusratkaisuissa ja monissa arjen työnkuluissa."
+  },
+  {
+    "request_id": "tts-fr-FR-001",
+    "lang": "fr",
+    "text": "Il fait très beau aujourd'hui."
+  },
+  {
+    "request_id": "tts-fr-FR-002",
+    "lang": "fr",
+    "text": "J'aime apprendre de nouvelles technologies et les utiliser dans des projets réels."
+  },
+  {
+    "request_id": "tts-fr-FR-003",
+    "lang": "fr",
+    "text": "L'intelligence artificielle évolue rapidement et aide dans l'éducation, la médecine, la traduction et la synthèse vocale naturelle."
+  },
+  {
+    "request_id": "tts-fr-FR-004",
+    "lang": "fr",
+    "text": "Les systèmes modernes d'intelligence artificielle peuvent comprendre du texte, analyser des images, générer de la voix et automatiser des tâches complexes, ce qui les rend utiles pour les étudiants, les chercheurs, les développeurs et les entreprises."
+  },
+  {
+    "request_id": "tts-hi-IN-001",
+    "lang": "hi",
+    "text": "आज मौसम बहुत अच्छा है।"
+  },
+  {
+    "request_id": "tts-hi-IN-002",
+    "lang": "hi",
+    "text": "मुझे नई तकनीकें सीखना और उन्हें वास्तविक परियोजनाओं में उपयोग करना पसंद है।"
+  },
+  {
+    "request_id": "tts-hi-IN-003",
+    "lang": "hi",
+    "text": "कृत्रिम बुद्धिमत्ता तेजी से विकसित हो रही है और शिक्षा, चिकित्सा, अनुवाद तथा प्राकृतिक आवाज़ निर्माण जैसे क्षेत्रों में मदद कर रही है।"
+  },
+  {
+    "request_id": "tts-hi-IN-004",
+    "lang": "hi",
+    "text": "आधुनिक कृत्रिम बुद्धिमत्ता प्रणालियाँ पाठ, चित्र और ध्वनि को समझ सकती हैं, इसलिए वे पढ़ाई, डेटा विश्लेषण, सॉफ्टवेयर विकास, ग्राहक सहायता और कई उपयोगी डिजिटल सेवाओं में महत्वपूर्ण भूमिका निभा रही हैं।"
+  },
+  {
+    "request_id": "tts-hu-HU-001",
+    "lang": "hu",
+    "text": "Ma nagyon szép az idő."
+  },
+  {
+    "request_id": "tts-hu-HU-002",
+    "lang": "hu",
+    "text": "Szeretek új technológiákat tanulni és valódi projektekben használni őket."
+  },
+  {
+    "request_id": "tts-hu-HU-003",
+    "lang": "hu",
+    "text": "A mesterséges intelligencia gyorsan fejlődik, és segít az oktatásban, az orvoslásban, a fordításban és a természetes beszédszintézisben."
+  },
+  {
+    "request_id": "tts-hu-HU-004",
+    "lang": "hu",
+    "text": "A modern mesterséges intelligencia rendszerek képesek szöveget, képeket és hangot feldolgozni, ezért egyre fontosabbak az oktatásban, az adatelemzésben, a szoftverfejlesztésben, az ügyfélszolgálatban és az akadálymentes digitális szolgáltatásokban."
+  },
+  {
+    "request_id": "tts-id-ID-001",
+    "lang": "id",
+    "text": "Cuaca hari ini sangat bagus."
+  },
+  {
+    "request_id": "tts-id-ID-002",
+    "lang": "id",
+    "text": "Saya suka mempelajari teknologi baru dan menggunakannya dalam proyek nyata."
+  },
+  {
+    "request_id": "tts-id-ID-003",
+    "lang": "id",
+    "text": "Kecerdasan buatan berkembang dengan cepat dan membantu bidang pendidikan, kesehatan, penerjemahan, pengenalan gambar, serta sintesis suara alami."
+  },
+  {
+    "request_id": "tts-id-ID-004",
+    "lang": "id",
+    "text": "Sistem kecerdasan buatan modern dapat memahami teks, menganalisis gambar, menghasilkan suara, dan mengotomatisasi pekerjaan kompleks, sehingga sangat berguna untuk pendidikan, bisnis, layanan pelanggan, dan pengembangan aplikasi digital."
+  },
+  {
+    "request_id": "tts-it-IT-001",
+    "lang": "it",
+    "text": "Oggi il tempo è molto bello."
+  },
+  {
+    "request_id": "tts-it-IT-002",
+    "lang": "it",
+    "text": "Mi piace imparare nuove tecnologie e usarle in progetti reali."
+  },
+  {
+    "request_id": "tts-it-IT-003",
+    "lang": "it",
+    "text": "L'intelligenza artificiale si sta sviluppando rapidamente e aiuta in molti settori, come istruzione, medicina, traduzione e sintesi vocale naturale."
+  },
+  {
+    "request_id": "tts-it-IT-004",
+    "lang": "it",
+    "text": "I moderni sistemi di intelligenza artificiale possono comprendere testi, analizzare immagini, generare voce e automatizzare attività complesse, diventando strumenti utili per studenti, medici, sviluppatori, aziende e servizi digitali accessibili."
+  },
+  {
+    "request_id": "tts-nl-BE-001",
+    "lang": "nl",
+    "text": "Het weer is vandaag erg mooi."
+  },
+  {
+    "request_id": "tts-nl-BE-002",
+    "lang": "nl",
+    "text": "Ik leer graag nieuwe technologieën en gebruik ze in echte projecten."
+  },
+  {
+    "request_id": "tts-nl-BE-003",
+    "lang": "nl",
+    "text": "Kunstmatige intelligentie ontwikkelt zich snel en helpt bij onderwijs, geneeskunde, vertaling en natuurlijke spraaksynthese."
+  },
+  {
+    "request_id": "tts-nl-BE-004",
+    "lang": "nl",
+    "text": "Moderne systemen voor kunstmatige intelligentie kunnen tekst, beelden en geluid verwerken, waardoor ze waardevol zijn voor onderwijs, softwareontwikkeling, klantenservice, data-analyse en toegankelijke digitale toepassingen."
+  },
+  {
+    "request_id": "tts-pl-PL-001",
+    "lang": "pl",
+    "text": "Dzisiaj jest bardzo ładna pogoda."
+  },
+  {
+    "request_id": "tts-pl-PL-002",
+    "lang": "pl",
+    "text": "Lubię uczyć się nowych technologii i wykorzystywać je w prawdziwych projektach."
+  },
+  {
+    "request_id": "tts-pl-PL-003",
+    "lang": "pl",
+    "text": "Sztuczna inteligencja szybko się rozwija i pomaga w edukacji, medycynie, tłumaczeniach oraz naturalnej syntezie mowy."
+  },
+  {
+    "request_id": "tts-pl-PL-004",
+    "lang": "pl",
+    "text": "Nowoczesne systemy sztucznej inteligencji potrafią analizować tekst, obrazy i dźwięk, dlatego coraz częściej wspierają naukę, tworzenie oprogramowania, obsługę klienta, analizę danych oraz dostępne usługi cyfrowe."
+  },
+  {
+    "request_id": "tts-pt-BR-001",
+    "lang": "pt",
+    "text": "O tempo está muito bonito hoje."
+  },
+  {
+    "request_id": "tts-pt-BR-002",
+    "lang": "pt",
+    "text": "Eu gosto de aprender novas tecnologias e aplicá-las em projetos reais."
+  },
+  {
+    "request_id": "tts-pt-BR-003",
+    "lang": "pt",
+    "text": "A inteligência artificial está evoluindo rapidamente e ajuda em áreas como educação, medicina, tradução, reconhecimento de imagens e síntese de voz natural."
+  },
+  {
+    "request_id": "tts-pt-BR-004",
+    "lang": "pt",
+    "text": "Os sistemas modernos de inteligência artificial conseguem compreender textos, analisar imagens, gerar voz e automatizar tarefas complexas, tornando-se ferramentas úteis para estudantes, profissionais, empresas e serviços digitais mais acessíveis."
+  },
+  {
+    "request_id": "tts-ro-RO-001",
+    "lang": "ro",
+    "text": "Astăzi vremea este foarte frumoasă."
+  },
+  {
+    "request_id": "tts-ro-RO-002",
+    "lang": "ro",
+    "text": "Îmi place să învăț tehnologii noi și să le folosesc în proiecte reale."
+  },
+  {
+    "request_id": "tts-ro-RO-003",
+    "lang": "ro",
+    "text": "Inteligența artificială se dezvoltă rapid și ajută în educație, medicină, traducere și sinteza naturală a vocii."
+  },
+  {
+    "request_id": "tts-ro-RO-004",
+    "lang": "ro",
+    "text": "Sistemele moderne de inteligență artificială pot procesa text, imagini și sunet, oferind soluții utile pentru educație, analiză de date, dezvoltare software, servicii pentru clienți și aplicații digitale accesibile."
+  },
+  {
+    "request_id": "tts-ru-RU-001",
+    "lang": "ru",
+    "text": "Сегодня очень хорошая погода."
+  },
+  {
+    "request_id": "tts-ru-RU-002",
+    "lang": "ru",
+    "text": "Мне нравится изучать новые технологии и применять их в реальных проектах."
+  },
+  {
+    "request_id": "tts-ru-RU-003",
+    "lang": "ru",
+    "text": "Искусственный интеллект быстро развивается и помогает в образовании, медицине, переводе, распознавании изображений и синтезе естественной речи."
+  },
+  {
+    "request_id": "tts-ru-RU-004",
+    "lang": "ru",
+    "text": "Современные системы искусственного интеллекта могут понимать текст, анализировать изображения, генерировать речь и автоматизировать сложные задачи, поэтому они становятся полезными инструментами для учебы, бизнеса, разработки программ и цифровых сервисов."
+  },
+  {
+    "request_id": "tts-sk-SK-001",
+    "lang": "sk",
+    "text": "Dnes je veľmi pekné počasie."
+  },
+  {
+    "request_id": "tts-sk-SK-002",
+    "lang": "sk",
+    "text": "Rád sa učím nové technológie a používam ich v skutočných projektoch."
+  },
+  {
+    "request_id": "tts-sk-SK-003",
+    "lang": "sk",
+    "text": "Umelá inteligencia sa rýchlo rozvíja a pomáha vo vzdelávaní, medicíne, preklade a syntéze prirodzeného hlasu."
+  },
+  {
+    "request_id": "tts-sk-SK-004",
+    "lang": "sk",
+    "text": "Moderné systémy umelej inteligencie dokážu spracovať text, obraz aj zvuk, a preto sú užitočné pri vzdelávaní, analýze dát, vývoji softvéru, zákazníckej podpore a tvorbe dostupnejších digitálnych služieb."
+  },
+  {
+    "request_id": "tts-sv-SE-001",
+    "lang": "sv",
+    "text": "Vädret är mycket fint idag."
+  },
+  {
+    "request_id": "tts-sv-SE-002",
+    "lang": "sv",
+    "text": "Jag tycker om att lära mig ny teknik och använda den i riktiga projekt."
+  },
+  {
+    "request_id": "tts-sv-SE-003",
+    "lang": "sv",
+    "text": "Artificiell intelligens utvecklas snabbt och hjälper inom utbildning, medicin, översättning och naturlig talsyntes."
+  },
+  {
+    "request_id": "tts-sv-SE-004",
+    "lang": "sv",
+    "text": "Moderna AI-system kan förstå text, analysera bilder, skapa tal och automatisera komplexa uppgifter, vilket gör dem användbara inom undervisning, forskning, programutveckling, kundservice och digital tillgänglighet."
+  },
+  {
+    "request_id": "tts-tr-TR-001",
+    "lang": "tr",
+    "text": "Bugün hava çok güzel."
+  },
+  {
+    "request_id": "tts-tr-TR-002",
+    "lang": "tr",
+    "text": "Yeni teknolojiler öğrenmeyi ve onları gerçek projelerde kullanmayı seviyorum."
+  },
+  {
+    "request_id": "tts-tr-TR-003",
+    "lang": "tr",
+    "text": "Yapay zeka hızla gelişiyor ve eğitim, sağlık, çeviri, görüntü tanıma ve doğal ses sentezi gibi birçok alanda yardımcı oluyor."
+  },
+  {
+    "request_id": "tts-tr-TR-004",
+    "lang": "tr",
+    "text": "Modern yapay zeka sistemleri metinleri anlayabilir, görüntüleri analiz edebilir, konuşma üretebilir ve karmaşık işleri otomatikleştirebilir; bu nedenle eğitim, yazılım geliştirme, müşteri hizmetleri ve erişilebilir dijital çözümler için giderek daha önemli hale gelmektedir."
+  },
+  {
+    "request_id": "tts-uk-UA-001",
+    "lang": "uk",
+    "text": "Сьогодні дуже гарна погода."
+  },
+  {
+    "request_id": "tts-uk-UA-002",
+    "lang": "uk",
+    "text": "Мені подобається вивчати нові технології та використовувати їх у реальних проєктах."
+  },
+  {
+    "request_id": "tts-uk-UA-003",
+    "lang": "uk",
+    "text": "Штучний інтелект швидко розвивається і допомагає в освіті, медицині, перекладі та природному синтезі мовлення."
+  },
+  {
+    "request_id": "tts-uk-UA-004",
+    "lang": "uk",
+    "text": "Сучасні системи штучного інтелекту можуть обробляти текст, зображення та звук, тому вони стають корисними для навчання, аналізу даних, розробки програмного забезпечення, підтримки клієнтів і створення доступних цифрових сервісів."
+  },
+  {
+    "request_id": "tts-vi-VN-001",
+    "lang": "vi",
+    "text": "Hôm nay thời tiết rất đẹp."
+  },
+  {
+    "request_id": "tts-vi-VN-002",
+    "lang": "vi",
+    "text": "Tôi thích học các công nghệ mới và áp dụng chúng vào những dự án thực tế."
+  },
+  {
+    "request_id": "tts-vi-VN-003",
+    "lang": "vi",
+    "text": "Trí tuệ nhân tạo đang phát triển rất nhanh và hỗ trợ nhiều lĩnh vực như giáo dục, y tế, dịch thuật, nhận diện hình ảnh và tổng hợp giọng nói tự nhiên."
+  },
+  {
+    "request_id": "tts-vi-VN-004",
+    "lang": "vi",
+    "text": "Các hệ thống trí tuệ nhân tạo hiện đại có thể hiểu văn bản, phân tích hình ảnh, tạo giọng nói và tự động hóa nhiều tác vụ phức tạp, nhờ đó chúng ngày càng hữu ích trong học tập, nghiên cứu, phát triển phần mềm, chăm sóc khách hàng và các dịch vụ số dễ tiếp cận hơn."
+  },
+  {
+    "request_id": "tts-zh-CN-001",
+    "lang": "zh",
+    "text": "今天天气很好。"
+  },
+  {
+    "request_id": "tts-zh-CN-002",
+    "lang": "zh",
+    "text": "我喜欢学习新技术，并把它们应用到真实项目中。"
+  },
+  {
+    "request_id": "tts-zh-CN-003",
+    "lang": "zh",
+    "text": "人工智能正在快速发展，并在教育、医疗、翻译、图像识别和自然语音合成等领域发挥重要作用。"
+  },
+  {
+    "request_id": "tts-zh-CN-004",
+    "lang": "zh",
+    "text": "现代人工智能系统可以理解文本、分析图像、生成语音并自动完成复杂任务，因此它们在学习、科研、软件开发、客户服务和无障碍数字应用中变得越来越重要。"
+  },
+  {
+    "request_id": "tts-ko-KR-001",
+    "lang": "ko",
+    "text": "오늘 날씨가 정말 좋습니다."
+  },
+  {
+    "request_id": "tts-ko-KR-002",
+    "lang": "ko",
+    "text": "저는 새로운 기술을 배우고 실제 프로젝트에 적용하는 것을 좋아합니다."
+  },
+  {
+    "request_id": "tts-ko-KR-003",
+    "lang": "ko",
+    "text": "인공지능은 교육, 의료, 번역, 이미지 인식, 음성 합성 등 다양한 분야에서 빠르게 발전하고 있습니다."
+  },
+  {
+    "request_id": "tts-ko-KR-004",
+    "lang": "ko",
+    "text": "현대의 인공지능 시스템은 텍스트를 이해하고 이미지를 분석하며 자연스러운 음성을 생성할 수 있기 때문에, 학습, 연구, 소프트웨어 개발, 고객 지원, 접근성 서비스 등 여러 실제 업무에서 점점 더 중요해지고 있습니다."
+  },
+  {
+    "request_id": "tts-gu-IN-001",
+    "lang": "gu",
+    "text": "આજે હવામાન ખૂબ સારું છે."
+  },
+  {
+    "request_id": "tts-gu-IN-002",
+    "lang": "gu",
+    "text": "મને નવી ટેકનોલોજી શીખવી અને તેને વાસ્તવિક પ્રોજેક્ટમાં ઉપયોગ કરવો ગમે છે."
+  },
+  {
+    "request_id": "tts-gu-IN-003",
+    "lang": "gu",
+    "text": "કૃત્રિમ બુદ્ધિ શિક્ષણ, આરોગ્ય, અનુવાદ, છબી ઓળખ અને કુદરતી અવાજ સંશ્લેષણ જેવા ક્ષેત્રોમાં ઝડપથી વિકસી રહી છે."
+  },
+  {
+    "request_id": "tts-gu-IN-004",
+    "lang": "gu",
+    "text": "આધુનિક કૃત્રિમ બુદ્ધિ પ્રણાલીઓ લખાણ સમજી શકે છે, છબીઓનું વિશ્લેષણ કરી શકે છે, કુદરતી અવાજ બનાવી શકે છે અને જટિલ કાર્યોને સ્વચાલિત કરી શકે છે, તેથી તે શિક્ષણ, સંશોધન, સોફ્ટવેર વિકાસ, ગ્રાહક સેવા અને સુલભ ડિજિટલ સેવાઓમાં ખૂબ ઉપયોગી બની રહી છે."
+  },
+  {
+    "request_id": "tts-he-IL-001",
+    "lang": "he",
+    "text": "היום מזג האוויר נעים מאוד."
+  },
+  {
+    "request_id": "tts-he-IL-002",
+    "lang": "he",
+    "text": "אני אוהב ללמוד טכנולוגיות חדשות ולהשתמש בהן בפרויקטים אמיתיים."
+  },
+  {
+    "request_id": "tts-he-IL-003",
+    "lang": "he",
+    "text": "בינה מלאכותית מתפתחת במהירות ומשפיעה על תחומים רבים כמו חינוך, רפואה, תרגום, זיהוי תמונה וסינתזת קול טבעית."
+  },
+  {
+    "request_id": "tts-he-IL-004",
+    "lang": "he",
+    "text": "מערכות בינה מלאכותית מודרניות מסוגלות להבין טקסט, לנתח תמונות, ליצור קול טבעי ולאוטומט משימות מורכבות, ולכן הן הופכות לכלים חשובים בלמידה, במחקר, בפיתוח תוכנה, בשירות לקוחות ובשירותים דיגיטליים נגישים יותר."
+  },
+  {
+    "request_id": "tts-tl-PH-001",
+    "lang": "tl",
+    "text": "Maganda ang panahon ngayon."
+  },
+  {
+    "request_id": "tts-tl-PH-002",
+    "lang": "tl",
+    "text": "Gusto kong matuto ng bagong teknolohiya at gamitin ito sa mga totoong proyekto."
+  },
+  {
+    "request_id": "tts-tl-PH-003",
+    "lang": "tl",
+    "text": "Ang artificial intelligence ay mabilis na umuunlad at nakakatulong sa edukasyon, kalusugan, pagsasalin, pagkilala ng larawan, at pagbuo ng natural na boses."
+  },
+  {
+    "request_id": "tts-tl-PH-004",
+    "lang": "tl",
+    "text": "Ang mga modernong sistema ng artificial intelligence ay kayang umunawa ng teksto, magsuri ng larawan, gumawa ng natural na boses, at mag-automate ng mahihirap na gawain, kaya nagiging mahalaga ang mga ito sa pag-aaral, negosyo, software development, customer support, at mas accessible na digital services."
+  },
+  {
+    "request_id": "tts-th-TH-001",
+    "lang": "th",
+    "text": "วันนี้อากาศดีมาก"
+  },
+  {
+    "request_id": "tts-th-TH-002",
+    "lang": "th",
+    "text": "ฉันชอบเรียนรู้เทคโนโลยีใหม่ ๆ และนำไปใช้กับโปรเจกต์จริง"
+  },
+  {
+    "request_id": "tts-th-TH-003",
+    "lang": "th",
+    "text": "ปัญญาประดิษฐ์กำลังพัฒนาอย่างรวดเร็ว และมีบทบาทสำคัญในด้านการศึกษา การแพทย์ การแปลภาษา การรู้จำภาพ และการสังเคราะห์เสียง"
+  },
+  {
+    "request_id": "tts-th-TH-004",
+    "lang": "th",
+    "text": "ระบบปัญญาประดิษฐ์สมัยใหม่สามารถทำความเข้าใจข้อความ วิเคราะห์รูปภาพ สร้างเสียงพูดที่เป็นธรรมชาติ และช่วยทำงานซับซ้อนแบบอัตโนมัติได้ จึงมีประโยชน์มากขึ้นในการเรียน การวิจัย การพัฒนาซอฟต์แวร์ การบริการลูกค้า และบริการดิจิทัลที่เข้าถึงได้ง่ายขึ้น"
+  },
+  {
+    "request_id": "tts-ja-JP-001",
+    "lang": "ja",
+    "text": "今日はとても良い天気です。"
+  },
+  {
+    "request_id": "tts-ja-JP-002",
+    "lang": "ja",
+    "text": "私は新しい技術を学び、それを実際のプロジェクトで使うことが好きです。"
+  },
+  {
+    "request_id": "tts-ja-JP-003",
+    "lang": "ja",
+    "text": "人工知能は教育、医療、翻訳、画像認識、音声合成など多くの分野で急速に発展しています。"
+  },
+  {
+    "request_id": "tts-ja-JP-004",
+    "lang": "ja",
+    "text": "現代の人工知能システムは、文章を理解し、画像を分析し、自然な音声を生成し、複雑な作業を自動化できるため、学習、研究、ソフトウェア開発、顧客対応、アクセシビリティ向上のためのデジタルサービスでますます重要になっています。"
+  }
+]

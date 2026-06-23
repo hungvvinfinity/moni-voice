@@ -1,17 +1,7 @@
 aio-pika
 python-dotenv
-piper-tts
-kokoro
-numpy==1.26.4
-transformers
-setproctitle
-pyopenjtalk
-fugashi
-unidic
-jaconv
 soundfile
-misaki[ja]
-onnxruntime-gpu
-uroman
-minio
 psutil
+nvitop
+requests
+-e ../OmniVoice

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ai-tts-worker"
+version = "0.1.0"
+description = "OmniVoice RabbitMQ Queue Worker"
+requires-python = ">=3.10"
+dependencies = [
+    "aio-pika",
+    "python-dotenv",
+    "soundfile",
+    "psutil",
+    "nvitop",
+    "requests",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]

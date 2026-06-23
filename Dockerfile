@@ -22,16 +22,14 @@ RUN apt-get update \
         pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt /app/requirements.txt
+COPY OmniVoice /OmniVoice
+COPY voice-worker/requirements.txt /app/requirements.txt
 RUN python3 -m venv /opt/venv \
     && /opt/venv/bin/python -m pip install --upgrade pip \
     && /opt/venv/bin/python -m pip install -r /app/requirements.txt \
     && /opt/venv/bin/python -m pip uninstall -y torch torchvision torchaudio \
-    && /opt/venv/bin/python -m pip install --no-cache-dir --force-reinstall --index-url https://download.pytorch.org/whl/cu128 torch torchvision torchaudio \
-    && /opt/venv/bin/python -m pip uninstall -y onnxruntime onnxruntime-gpu \
-    && /opt/venv/bin/python -m pip install --no-cache-dir onnxruntime-gpu \
-    && /opt/venv/bin/python -m unidic download
+    && /opt/venv/bin/python -m pip install --no-cache-dir --force-reinstall --index-url https://download.pytorch.org/whl/cu128 torch torchvision torchaudio
 
-COPY . /app
+COPY voice-worker /app
 
 CMD ["python3", "worker.py"]
