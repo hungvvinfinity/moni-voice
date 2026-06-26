@@ -80,7 +80,7 @@ class MinioHandler:
             logger.error(f"MinIO upload failed: {e}")
             return "", False
 
-    def get_predicted_url(self, request_id: str, folder: str = "tts_results", ext: str = ".aac", filename: Optional[str] = None) -> str:
+    def get_predicted_url(self, request_id: str, folder: str = "tts_results", ext: str = ".m4a", filename: Optional[str] = None) -> str:
         """Predict the MinIO URL without uploading"""
         name = filename if filename else request_id
         object_name = f"{folder}/{name}{ext}"
@@ -114,6 +114,11 @@ class MinioHandler:
     def _get_content_type(self, ext: str) -> str:
         """Get content type for file extension"""
         content_types = {
+            '.aac': 'audio/aac',
+            '.m4a': 'audio/mp4',
+            '.mp4': 'audio/mp4',
+            '.wav': 'audio/wav',
+            '.mp3': 'audio/mpeg',
             '.jpg': 'image/jpeg',
             '.jpeg': 'image/jpeg', 
             '.png': 'image/png',
@@ -155,4 +160,3 @@ class MinioHandler:
 
     async def download_object_async(self, object_name: str) -> Optional[bytes]:
         return await asyncio.to_thread(self.download_object, object_name)
-

@@ -120,14 +120,14 @@ Publish JSON to `TTS_REQUEST_EXCHANGE` with header `type=process_tts_piper`:
 The worker publishes to `TTS_RESULT_EXCHANGE` (header `type=process_tts_piper`) with keys such as:
 
 - `status`: `success` or `error`
-- `audio_base64`: WAV payload (optionally gzip-compressed based on config)
-- `audio_format`: `wav`
+- `audio_base64`: AAC audio in an M4A container
+- `audio_format`: `m4a`
 - `sample_rate`
 - `time_taken`
 
 ## Operational Notes
 
-- `worker.py` currently writes a debug file `audio.wav` after each request.
+- Generated WAV audio is converted to AAC/M4A before publishing and upload.
 - Piper voice selection uses `piper_voice_map.json` and falls back to default voice when no language mapping exists.
 - `torch` and `transformers` are heavy dependencies; plan memory accordingly (GPU optional but recommended for performance).
 # moni-voice

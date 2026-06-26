@@ -60,6 +60,8 @@ OMNIVOICE_VRAM_RELEASE_COOLDOWN_SEC = max(0.0, float(os.getenv("OMNIVOICE_VRAM_R
 OMNIVOICE_VRAM_FALLBACK_TO_GPU_TOTAL = _env_bool_var("OMNIVOICE_VRAM_FALLBACK_TO_GPU_TOTAL", "TTS_VRAM_FALLBACK_TO_GPU_TOTAL", "0")
 OMNIVOICE_VRAM_SINGLE_COMPUTE_FALLBACK = _env_bool_var("OMNIVOICE_VRAM_SINGLE_COMPUTE_FALLBACK", "TTS_VRAM_SINGLE_COMPUTE_FALLBACK", "0")
 OMNIVOICE_FORCE_RELEASE_VRAM = _env_bool_var("OMNIVOICE_FORCE_RELEASE_VRAM", "TTS_FORCE_RELEASE_VRAM", "0")
+OMNIVOICE_OUTPUT_FORMAT = "m4a"
+OMNIVOICE_OUTPUT_EXT = ".m4a"
 
 from models.omnivoice_tts import OmniVoiceTTSModel
 
@@ -297,25 +299,21 @@ class OmniVoiceWorker:
                 except Exception as inner_exc:
                     logger.warning("[json-log] service_error emit failed: %s", inner_exc)
 
-    async def _wav_to_aac(self, wav_bytes: bytes) -> bytes:
-        """Convert WAV bytes to AAC bytes in a separate thread"""
-        return await asyncio.to_thread(self._convert_wav_to_aac_sync, wav_bytes)
-
-    async def _background_cache_upload(self, aac_bytes: bytes, request_id: str, cache_key: Optional[str], language: Optional[str], text_input: str, folder: str):
+    async def _background_cache_upload(self, audio_bytes: bytes, request_id: str, cache_key: Optional[str], language: Optional[str], text_input: str, folder: str):
         """Uploads to MinIO and saves to Postgres in the background."""
         try:
             minio_url = ""
             if self.minio.is_available():
-                tmp_aac_path = os.path.join(tempfile.gettempdir(), f"{request_id}.aac")
-                with open(tmp_aac_path, "wb") as f:
-                    f.write(aac_bytes)
+                tmp_audio_path = os.path.join(tempfile.gettempdir(), f"{request_id}{OMNIVOICE_OUTPUT_EXT}")
+                with open(tmp_audio_path, "wb") as f:
+                    f.write(audio_bytes)
                 filename = cache_key if cache_key else request_id
-                minio_url, success = await self.minio.upload_async(tmp_aac_path, request_id, folder=folder, filename=filename)
-                if os.path.exists(tmp_aac_path):
-                    os.remove(tmp_aac_path)
+                minio_url, success = await self.minio.upload_async(tmp_audio_path, request_id, folder=folder, filename=filename)
+                if os.path.exists(tmp_audio_path):
+                    os.remove(tmp_audio_path)
             
             if cache_key and minio_url and isinstance(text_input, str):
-                await cache_db.set_cache(cache_key, language, text_input, minio_url, audio_data=aac_bytes)
+                await cache_db.set_cache(cache_key, language, text_input, minio_url, audio_data=audio_bytes)
                 logger.info(f"[{request_id}] Background dual-cache upload complete (MinIO + Postgres SSD): {minio_url}")
         except Exception as e:
             logger.error(f"[{request_id}] Background cache upload failed: {e}")
@@ -414,11 +412,16 @@ class OmniVoiceWorker:
 
         return resolved_path, is_temp
 
-    async def _wav_to_aac(self, wav_bytes: bytes) -> bytes:
+    async def _wav_to_m4a(self, wav_bytes: bytes) -> bytes:
         t0 = time.perf_counter()
         try:
             process = await asyncio.create_subprocess_exec(
-                'ffmpeg', '-y', '-i', 'pipe:0', '-f', 'adts', '-c:a', 'aac', '-b:a', '64k', 'pipe:1',
+                'ffmpeg', '-y', '-i', 'pipe:0',
+                '-f', 'ipod',
+                '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
+                '-c:a', 'aac',
+                '-b:a', '64k',
+                'pipe:1',
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE
@@ -430,10 +433,10 @@ class OmniVoiceWorker:
                 raise RuntimeError(f"ffmpeg conversion failed: {err_msg}")
             
             dur = time.perf_counter() - t0
-            logger.info(f"Converted WAV to AAC: {len(wav_bytes)} bytes -> {len(stdout)} bytes in {dur*1000:.2f}ms")
+            logger.info(f"Converted WAV to AAC M4A: {len(wav_bytes)} bytes -> {len(stdout)} bytes in {dur*1000:.2f}ms")
             return stdout
         except Exception as e:
-            logger.error(f"Failed to convert WAV to AAC: {e}")
+            logger.error(f"Failed to convert WAV to AAC M4A: {e}")
             raise
 
     async def initialize(self) -> None:
@@ -455,9 +458,9 @@ class OmniVoiceWorker:
             
             missing_objects = []
             for obj_name in objects:
-                if not obj_name.endswith(".aac"):
+                if not obj_name.endswith(OMNIVOICE_OUTPUT_EXT):
                     continue
-                cache_key = obj_name.replace("tts_data/", "").replace(".aac", "")
+                cache_key = obj_name.replace("tts_data/", "").replace(OMNIVOICE_OUTPUT_EXT, "")
                 if cache_key not in existing_keys:
                     missing_objects.append((obj_name, cache_key))
             
@@ -526,6 +529,7 @@ class OmniVoiceWorker:
                 "guidance_scale": guidance_scale,
                 "speed": speed,
                 "duration": duration,
+                "output_format": OMNIVOICE_OUTPUT_FORMAT,
             }
             # Add extra generation kwargs and type
             for key in ["type", "denoise", "preprocess_prompt", "postprocess_output", "position_temperature", "class_temperature", "layer_penalty_factor", "audio_chunk_duration", "audio_chunk_threshold"]:
@@ -572,7 +576,7 @@ class OmniVoiceWorker:
                         "text": text_input,
                         "audio_base64": audio_base64,
                         "audio_url": minio_url,
-                        "audio_format": "aac",
+                        "audio_format": OMNIVOICE_OUTPUT_FORMAT,
                         "audio_size_bytes": len(cached_audio_bytes),
                         "metadata": message,
                     }
@@ -584,7 +588,7 @@ class OmniVoiceWorker:
                     logger.error(f"[{request_id}] Failed to fetch cache from MinIO, generating new: {e}")
             elif self.minio.is_available():
                 # Self-Healing: Postgres MISS but maybe MinIO has it?
-                object_name = f"tts_data/{cache_key}.aac"
+                object_name = f"tts_data/{cache_key}{OMNIVOICE_OUTPUT_EXT}"
                 t_minio_start = time.time()
                 exists = await self.minio.object_exists_async(object_name)
                 t_minio_end = time.time()
@@ -623,7 +627,7 @@ class OmniVoiceWorker:
                             "text": text_input,
                             "audio_base64": audio_base64,
                             "audio_url": minio_url,
-                            "audio_format": "aac",
+                            "audio_format": OMNIVOICE_OUTPUT_FORMAT,
                             "audio_size_bytes": len(cached_audio_bytes),
                             "metadata": message,
                         }
@@ -690,13 +694,13 @@ class OmniVoiceWorker:
             )
             model_time = time.time() - model_start
             
-            # Convert WAV to AAC and measure conversion time
+            # Convert WAV to AAC in an M4A/MP4 container and measure conversion time
             conv_t0 = time.time()
-            aac_bytes = await self._wav_to_aac(wav_bytes)
+            audio_bytes = await self._wav_to_m4a(wav_bytes)
             conv_time = time.time() - conv_t0
             
             # Base64-encode output
-            audio_base64 = base64.b64encode(aac_bytes).decode("utf-8")
+            audio_base64 = base64.b64encode(audio_bytes).decode("utf-8")
             
             # Predict URL
             minio_url = ""
@@ -707,7 +711,7 @@ class OmniVoiceWorker:
                 # Start background upload without waiting
                 asyncio.create_task(
                     self._background_cache_upload(
-                        aac_bytes=aac_bytes,
+                        audio_bytes=audio_bytes,
                         request_id=request_id,
                         cache_key=cache_key,
                         language=language,
@@ -730,9 +734,9 @@ class OmniVoiceWorker:
                 "text": text_input,
                 "audio_base64": audio_base64,
                 "audio_url": minio_url,
-                "audio_format": "aac",
+                "audio_format": OMNIVOICE_OUTPUT_FORMAT,
                 "sample_rate": self.model.model.sampling_rate,
-                "audio_size_bytes": len(aac_bytes),
+                "audio_size_bytes": len(audio_bytes),
                 "metadata": message,
             }
             

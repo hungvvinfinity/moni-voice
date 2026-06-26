@@ -70,7 +70,7 @@ async def main():
         "language": "en"
     }
 
-    pending_requests = {request_id_design: "design_output.aac", request_id_clone: "clone_output.aac"}
+    pending_requests = {request_id_design: "design_output.m4a", request_id_clone: "clone_output.m4a"}
 
     # Consumer callback
     async def on_message(message: aio_pika.IncomingMessage):
