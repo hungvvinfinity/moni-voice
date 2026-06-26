@@ -18,6 +18,9 @@ import soundfile as sf
 from dotenv import load_dotenv
 from queue_handler import QueueHandler
 from structured_logging import StructuredLogManager
+from cache_db import cache_db
+from minio_handler import MinioHandler
+import hashlib
 
 try:
     import setproctitle  # type: ignore[reportMissingImports]
@@ -81,6 +84,8 @@ class OmniVoiceWorker:
             vram_limit_mb=OMNIVOICE_VRAM_LIMIT_MB,
         )
         self.queue.set_structured_logger(self._structured_log)
+        
+        self.minio = MinioHandler()
 
     def _query_registered_host_pid(self) -> Optional[int]:
         """Query kernel for container's registered Host PID."""
@@ -292,6 +297,29 @@ class OmniVoiceWorker:
                 except Exception as inner_exc:
                     logger.warning("[json-log] service_error emit failed: %s", inner_exc)
 
+    async def _wav_to_aac(self, wav_bytes: bytes) -> bytes:
+        """Convert WAV bytes to AAC bytes in a separate thread"""
+        return await asyncio.to_thread(self._convert_wav_to_aac_sync, wav_bytes)
+
+    async def _background_cache_upload(self, aac_bytes: bytes, request_id: str, cache_key: Optional[str], language: Optional[str], text_input: str, folder: str):
+        """Uploads to MinIO and saves to Postgres in the background."""
+        try:
+            minio_url = ""
+            if self.minio.is_available():
+                tmp_aac_path = os.path.join(tempfile.gettempdir(), f"{request_id}.aac")
+                with open(tmp_aac_path, "wb") as f:
+                    f.write(aac_bytes)
+                filename = cache_key if cache_key else request_id
+                minio_url, success = await self.minio.upload_async(tmp_aac_path, request_id, folder=folder, filename=filename)
+                if os.path.exists(tmp_aac_path):
+                    os.remove(tmp_aac_path)
+            
+            if cache_key and minio_url and isinstance(text_input, str):
+                await cache_db.set_cache(cache_key, language, text_input, minio_url, audio_data=aac_bytes)
+                logger.info(f"[{request_id}] Background dual-cache upload complete (MinIO + Postgres SSD): {minio_url}")
+        except Exception as e:
+            logger.error(f"[{request_id}] Background cache upload failed: {e}")
+
     def _prepare_ref_audio(self, ref_audio: Optional[str], fallback: bool = True) -> Tuple[Optional[str], bool]:
         """Prepares the reference audio file.
         Returns:
@@ -386,11 +414,72 @@ class OmniVoiceWorker:
 
         return resolved_path, is_temp
 
+    async def _wav_to_aac(self, wav_bytes: bytes) -> bytes:
+        t0 = time.perf_counter()
+        try:
+            process = await asyncio.create_subprocess_exec(
+                'ffmpeg', '-y', '-i', 'pipe:0', '-f', 'adts', '-c:a', 'aac', '-b:a', '64k', 'pipe:1',
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+            stdout, stderr = await process.communicate(input=wav_bytes)
+            if process.returncode != 0:
+                err_msg = stderr.decode('utf-8', errors='ignore')
+                logger.error(f"ffmpeg error (code {process.returncode}): {err_msg}")
+                raise RuntimeError(f"ffmpeg conversion failed: {err_msg}")
+            
+            dur = time.perf_counter() - t0
+            logger.info(f"Converted WAV to AAC: {len(wav_bytes)} bytes -> {len(stdout)} bytes in {dur*1000:.2f}ms")
+            return stdout
+        except Exception as e:
+            logger.error(f"Failed to convert WAV to AAC: {e}")
+            raise
+
     async def initialize(self) -> None:
         """Initialize OmniVoice model"""
         logger.info("Initializing OmniVoice model wrapper...")
         self.model = OmniVoiceTTSModel()
         await self.model.initialize()
+        await cache_db.connect()
+        import aiohttp
+        self.http_session = aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(keepalive_timeout=300, limit=100)
+        )
+        
+        # Eager Self-Healing (Sync Missing Files)
+        if self.minio.is_available():
+            logger.info("Checking MinIO for missing cache files on SSD...")
+            objects = await self.minio.list_objects_async("tts_data/")
+            existing_keys = await cache_db.get_all_keys()
+            
+            missing_objects = []
+            for obj_name in objects:
+                if not obj_name.endswith(".aac"):
+                    continue
+                cache_key = obj_name.replace("tts_data/", "").replace(".aac", "")
+                if cache_key not in existing_keys:
+                    missing_objects.append((obj_name, cache_key))
+            
+            if missing_objects:
+                logger.info(f"Found {len(missing_objects)} missing files on SSD. Downloading from MinIO...")
+                recovered_count = 0
+                for obj_name, cache_key in missing_objects:
+                    audio_bytes = await self.minio.download_object_async(obj_name)
+                    if audio_bytes:
+                        minio_url = f"https://{self.minio.endpoint}/{self.minio.bucket_name}/{obj_name}"
+                        await cache_db.set_cache(
+                            cache_key=cache_key,
+                            language="vi",
+                            text="[Recovered from MinIO]",
+                            minio_url=minio_url,
+                            audio_data=audio_bytes
+                        )
+                        recovered_count += 1
+                logger.info(f"Eager Self-Healing complete. Recovered {recovered_count} files from MinIO.")
+            else:
+                logger.info("SSD Cache is fully synced with MinIO. No eager healing needed.")
+            
         logger.info("OmniVoice model loaded successfully.")
 
     async def handle_request(self, message: Dict[str, Any]) -> Dict[str, Any]:
@@ -423,6 +512,129 @@ class OmniVoiceWorker:
         except Exception as buf_exc:
             logger.warning("[json-log] record_request failed: %s", buf_exc)
 
+        # Build a robust cache key that includes all parameters affecting audio generation
+        cache_key = None
+        if text_input and isinstance(text_input, str):
+            import json
+            cache_params = {
+                "text": text_input,
+                "ref_audio": ref_audio[:256] + str(len(ref_audio)) if isinstance(ref_audio, str) else str(ref_audio),
+                "ref_text": ref_text,
+                "instruct": instruct,
+                "language": language,
+                "num_step": num_step,
+                "guidance_scale": guidance_scale,
+                "speed": speed,
+                "duration": duration,
+            }
+            # Add extra generation kwargs and type
+            for key in ["type", "denoise", "preprocess_prompt", "postprocess_output", "position_temperature", "class_temperature", "layer_penalty_factor", "audio_chunk_duration", "audio_chunk_threshold"]:
+                if key in message:
+                    cache_params[key] = message[key]
+            
+            cache_key_raw = json.dumps(cache_params, sort_keys=True)
+            cache_key = hashlib.md5(cache_key_raw.encode("utf-8")).hexdigest()
+
+        # Check Cache
+        if cache_key:
+            t_cache_start = time.time()
+            minio_url, cached_audio_bytes = await cache_db.get_cache(cache_key)
+            t_db_end = time.time()
+            logger.info(f"[{request_id}] Postgres check took {t_db_end - t_cache_start:.3f}s")
+            if minio_url:
+                try:
+                    if cached_audio_bytes:
+                        logger.info(f"[{request_id}] Cache HIT! Fetching audio from Postgres SSD (Fast path)")
+                    else:
+                        logger.info(f"[{request_id}] Cache HIT (Fallback)! Fetching audio from MinIO URL: {minio_url}")
+                        # Download audio from MinIO using persistent session for speed
+                        if not getattr(self, "http_session", None):
+                            import aiohttp
+                            self.http_session = aiohttp.ClientSession()
+                        
+                        async with self.http_session.get(minio_url, timeout=10) as resp:
+                            resp.raise_for_status()
+                            cached_audio_bytes = await resp.read()
+                    
+                    audio_base64 = base64.b64encode(cached_audio_bytes).decode("utf-8")
+                    
+                    t1 = time.time()
+                    result = {
+                        "request_id": request_id,
+                        "status": "success",
+                        "total_time": t1 - t0,
+                        "model_time": 0.0,
+                        "conversion_time": 0.0,
+                        "is_success": True,
+                        "is_cached": True,
+                        "model": "omnivoice_cached",
+                        "language": language,
+                        "text": text_input,
+                        "audio_base64": audio_base64,
+                        "audio_url": minio_url,
+                        "audio_format": "aac",
+                        "audio_size_bytes": len(cached_audio_bytes),
+                        "metadata": message,
+                    }
+                    if "timestamp" in message:
+                        result["timestamp"] = message["timestamp"]
+                        
+                    return result
+                except Exception as e:
+                    logger.error(f"[{request_id}] Failed to fetch cache from MinIO, generating new: {e}")
+            elif self.minio.is_available():
+                # Self-Healing: Postgres MISS but maybe MinIO has it?
+                object_name = f"tts_data/{cache_key}.aac"
+                t_minio_start = time.time()
+                exists = await self.minio.object_exists_async(object_name)
+                t_minio_end = time.time()
+                logger.info(f"[{request_id}] MinIO check took {t_minio_end - t_minio_start:.3f}s")
+                if exists:
+                    logger.info(f"[{request_id}] Postgres MISS but MinIO HIT! Self-healing triggered.")
+                    minio_url = f"https://{self.minio.endpoint}/{self.minio.bucket_name}/{object_name}"
+                    
+                    try:
+                        if not getattr(self, "http_session", None):
+                            import aiohttp
+                            self.http_session = aiohttp.ClientSession()
+                        
+                        async with self.http_session.get(minio_url, timeout=10) as resp:
+                            resp.raise_for_status()
+                            cached_audio_bytes = await resp.read()
+                        
+                        audio_base64 = base64.b64encode(cached_audio_bytes).decode("utf-8")
+                        
+                        # Backfill Postgres
+                        if isinstance(text_input, str):
+                            await cache_db.set_cache(cache_key, language, text_input, minio_url, audio_data=cached_audio_bytes)
+                            logger.info(f"[{request_id}] Postgres SSD backfilled successfully.")
+                            
+                        t1 = time.time()
+                        result = {
+                            "request_id": request_id,
+                            "status": "success",
+                            "total_time": t1 - t0,
+                            "model_time": 0.0,
+                            "conversion_time": 0.0,
+                            "is_success": True,
+                            "is_cached": True,
+                            "model": "omnivoice_cached",
+                            "language": language,
+                            "text": text_input,
+                            "audio_base64": audio_base64,
+                            "audio_url": minio_url,
+                            "audio_format": "aac",
+                            "audio_size_bytes": len(cached_audio_bytes),
+                            "metadata": message,
+                        }
+                        if "timestamp" in message:
+                            result["timestamp"] = message["timestamp"]
+                            
+                        return result
+                    except Exception as e:
+                        logger.error(f"[{request_id}] Failed to self-heal from MinIO: {e}")
+
+        # If we reach here, we need to generate new audio
         ref_audio_path = None
         is_temp_ref = False
         try:
@@ -441,6 +653,9 @@ class OmniVoiceWorker:
             else:
                 ref_audio_path, is_temp_ref = self._prepare_ref_audio(ref_audio, fallback=True)
                 instruct = None
+                if not ref_text or not str(ref_text).strip():
+                    ref_text = "The device would work during the day as well if you took steps to either block direct sunlight or point it away from the sun."
+                    logger.info("Automatically using pre-transcribed text for reference audio since Whisper ASR is disabled.")
 
             # Additional optional generation parameters
             extra_kwargs = {}
@@ -475,8 +690,31 @@ class OmniVoiceWorker:
             )
             model_time = time.time() - model_start
             
+            # Convert WAV to AAC and measure conversion time
+            conv_t0 = time.time()
+            aac_bytes = await self._wav_to_aac(wav_bytes)
+            conv_time = time.time() - conv_t0
+            
             # Base64-encode output
-            audio_base64 = base64.b64encode(wav_bytes).decode("utf-8")
+            audio_base64 = base64.b64encode(aac_bytes).decode("utf-8")
+            
+            # Predict URL
+            minio_url = ""
+            if self.minio.is_available():
+                filename = cache_key if cache_key else request_id
+                minio_url = self.minio.get_predicted_url(request_id, folder="tts_data", filename=filename)
+                
+                # Start background upload without waiting
+                asyncio.create_task(
+                    self._background_cache_upload(
+                        aac_bytes=aac_bytes,
+                        request_id=request_id,
+                        cache_key=cache_key,
+                        language=language,
+                        text_input=text_input,
+                        folder="tts_data"
+                    )
+                )
             
             t1 = time.time()
             result = {
@@ -484,14 +722,17 @@ class OmniVoiceWorker:
                 "status": "success",
                 "total_time": t1 - t0,
                 "model_time": model_time,
+                "conversion_time": conv_time,
                 "is_success": True,
+                "is_cached": False,
                 "model": "omnivoice",
                 "language": language,
                 "text": text_input,
                 "audio_base64": audio_base64,
-                "audio_format": "wav",
+                "audio_url": minio_url,
+                "audio_format": "aac",
                 "sample_rate": self.model.model.sampling_rate,
-                "audio_size_bytes": len(wav_bytes),
+                "audio_size_bytes": len(aac_bytes),
                 "metadata": message,
             }
             

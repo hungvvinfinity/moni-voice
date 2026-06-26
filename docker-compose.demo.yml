@@ -1,0 +1,70 @@
+services:
+  cache-db:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_USER=omnivoice
+      - POSTGRES_PASSWORD=omnivoice
+      - POSTGRES_DB=omnivoice_cache
+    volumes:
+      - cache-db-data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  adminer:
+    image: adminer
+    restart: unless-stopped
+    ports:
+      - 8080:8080
+
+  # 1. GPU-Accelerated Worker (code mounted directly for live reload)
+  piper-tts-worker-release:
+    image: piper-tts-worker:release
+    build:
+      context: ..
+      dockerfile: voice-worker/Dockerfile
+    pid: "host"
+    gpus: all
+    depends_on:
+      - cache-db
+    env_file:
+      - .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Mount the voice-worker codebase directly
+      - .:/app
+      # Mount the OmniVoice library codebase directly
+      - ../OmniVoice:/OmniVoice
+      # Mount the cached voices to avoid downloading them on every restart
+      - ./ai-piper-tts/piper_voices:/app/piper_voices
+    restart: unless-stopped
+    deploy:
+      replicas: 1
+      resources:
+        reservations:
+          devices:
+            - capabilities: [gpu]
+
+  # 2. Lightweight Gradio Frontend Client (no GPU reservation needed)
+  omnivoice-gradio-demo:
+    image: piper-tts-worker:release
+    build:
+      context: ..
+      dockerfile: voice-worker/Dockerfile
+    ports:
+      - "7860:7860"
+    command: python3 demo_gradio.py
+    depends_on:
+      - cache-db
+    env_file:
+      - .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Mount codebase directly so UI updates instantly when python files change
+      - .:/app
+      - ../OmniVoice:/OmniVoice
+      - ./ai-piper-tts/piper_voices:/app/piper_voices
+    restart: unless-stopped
+
+volumes:
+  cache-db-data:

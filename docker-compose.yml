@@ -1,4 +1,22 @@
 services:
+  cache-db:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_USER=omnivoice
+      - POSTGRES_PASSWORD=omnivoice
+      - POSTGRES_DB=omnivoice_cache
+    volumes:
+      - cache-db-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+
+  adminer:
+    image: adminer
+    restart: unless-stopped
+    ports:
+      - 8080:8080
+
   piper-tts-worker-release:
     image: piper-tts-worker:release
     build:
@@ -6,6 +24,8 @@ services:
       dockerfile: voice-worker/Dockerfile
     pid: "host"
     gpus: all
+    depends_on:
+      - cache-db
     env_file:
       - .env
     extra_hosts:
@@ -19,3 +39,6 @@ services:
         reservations:
           devices:
             - capabilities: [gpu]
+
+volumes:
+  cache-db-data:

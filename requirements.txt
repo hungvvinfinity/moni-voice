@@ -5,3 +5,7 @@ psutil
 nvitop
 requests
 -e ../OmniVoice
+asyncpg
+minio
+aiohttp
+gradio

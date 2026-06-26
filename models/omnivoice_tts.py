@@ -13,19 +13,15 @@ class OmniVoiceTTSModel:
         self.model_path = os.getenv("OMNIVOICE_MODEL_PATH", "k2-fsa/OmniVoice")
         self.device = os.getenv("OMNIVOICE_DEVICE", "cuda" if torch.cuda.is_available() else "cpu")
         self.dtype_str = os.getenv("OMNIVOICE_DTYPE", "float16")
-        self.load_asr_str = os.getenv("OMNIVOICE_LOAD_ASR", "1")
-        self.asr_model_name = os.getenv("OMNIVOICE_ASR_MODEL_NAME", "openai/whisper-large-v3-turbo")
         self.model = None
 
     async def initialize(self) -> None:
         dtype = torch.float16 if self.dtype_str == "float16" else torch.float32
-        load_asr = self.load_asr_str.strip().lower() in {"1", "true", "yes", "on"}
         self.model = OmniVoice.from_pretrained(
             self.model_path,
             device_map=self.device,
             dtype=dtype,
-            load_asr=load_asr,
-            asr_model_name=self.asr_model_name
+            load_asr=False
         )
 
     async def synthesize(

@@ -30,6 +30,8 @@ RUN python3 -m venv /opt/venv \
     && /opt/venv/bin/python -m pip uninstall -y torch torchvision torchaudio \
     && /opt/venv/bin/python -m pip install --no-cache-dir --force-reinstall --index-url https://download.pytorch.org/whl/cu128 torch torchvision torchaudio
 
+RUN echo "force-rebuild-2"
+
 COPY voice-worker /app
 
 CMD ["python3", "worker.py"]
